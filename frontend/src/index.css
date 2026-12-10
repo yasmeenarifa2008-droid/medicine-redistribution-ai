@@ -1,3 +1,4 @@
+
 * {
   margin: 0;
   padding: 0;
@@ -15,7 +16,7 @@ body {
   min-height: 100vh;
 }
 
-/* Sidebar */
+/* SIDEBAR */
 
 .sidebar {
   width: 255px;
@@ -101,6 +102,8 @@ body {
   font-size: 19px;
 }
 
+/* SIDEBAR FOOTER */
+
 .sidebar-footer {
   display: flex;
   gap: 10px;
@@ -128,7 +131,7 @@ body {
   border-radius: 50%;
 }
 
-/* Main section */
+/* MAIN SECTION */
 
 .main-section {
   flex: 1;
@@ -145,15 +148,16 @@ body {
   justify-content: space-between;
 }
 
-.top-navbar h5 {
+.navbar-title h5 {
   margin: 0;
   font-size: 17px;
   font-weight: 700;
 }
 
-.top-navbar span {
+.navbar-title p {
   color: #81909c;
   font-size: 12px;
+  margin: 3px 0 0;
 }
 
 .navbar-right {
@@ -165,11 +169,10 @@ body {
 .notification-btn {
   border: none;
   background: #eef7f8;
-  color: #168e91;
   border-radius: 10px;
   width: 40px;
   height: 40px;
-  font-size: 22px;
+  cursor: pointer;
 }
 
 .profile {
@@ -189,21 +192,21 @@ body {
   font-weight: 700;
 }
 
-.profile strong,
-.profile small {
+.profile-info strong,
+.profile-info small {
   display: block;
 }
 
-.profile strong {
+.profile-info strong {
   font-size: 13px;
 }
 
-.profile small {
+.profile-info small {
   color: #82909b;
   font-size: 11px;
 }
 
-/* Content */
+/* CONTENT */
 
 .content-area {
   padding: 35px;
@@ -229,10 +232,10 @@ body {
 
 .date-label {
   background: #e3f5f3;
-  color: #168b83 !important;
+  color: #168b83;
   padding: 10px 15px;
   border-radius: 8px;
-  font-size: 12px !important;
+  font-size: 12px;
 }
 
 .placeholder-card {
@@ -269,7 +272,7 @@ body {
   max-width: 400px;
 }
 
-/* Responsive layout */
+/* RESPONSIVE */
 
 @media (max-width: 768px) {
 
@@ -284,7 +287,6 @@ body {
 
   .brand > div:last-child,
   .menu-heading,
-  .menu-item:not(.active),
   .sidebar-footer {
     display: none;
   }
@@ -311,7 +313,7 @@ body {
     gap: 10px;
   }
 
-  .profile > div:last-child {
+  .profile-info {
     display: none;
   }
 
