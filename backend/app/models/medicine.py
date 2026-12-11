@@ -15,7 +15,8 @@ class MedicineBatch(Base):
     quantity = Column(Integer, nullable=False)
     storage_requirements = Column(String(250))
     organization_id = Column(Integer, nullable=True)
-    batch_status = Column(String(30), default="available")
+    batch_status = Column(String(30), default="unlisted")
+    offered_quantity = Column(Integer, nullable=True)
 
     __table_args__ = (
         CheckConstraint("quantity >= 0", name="check_quantity_nonnegative"),

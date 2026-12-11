@@ -23,6 +23,7 @@ function Redistribution({ organization }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [offeringBatchId, setOfferingBatchId] = useState(null);
+  const [offerQuantities, setOfferQuantities] = useState({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -168,9 +169,18 @@ function Redistribution({ organization }) {
   const offerOwnBatch = async (batchId) => {
     setError("");
     setNotice("");
+    const offeredQuantity = Number(offerQuantities[batchId]);
+    if (!Number.isInteger(offeredQuantity) || offeredQuantity <= 0) {
+      setError("Enter a positive surplus quantity to offer.");
+      return;
+    }
+
     setOfferingBatchId(batchId);
     try {
-      const response = await submitRedistributionOffer(batchId);
+      const response = await submitRedistributionOffer(
+        batchId,
+        offeredQuantity
+      );
       setNotice(response.message);
       await loadRedistribution();
     } catch (offerError) {
@@ -245,8 +255,9 @@ function Redistribution({ organization }) {
           <div>
             <h3>Offer Your Inventory</h3>
             <p>
-              Submit your own unexpired stock for administrator review.
-              Approved batches become visible to verified partner organizations.
+              Choose only the surplus quantity you are willing to share.
+              Approved offers reveal that quantity, not your remaining inventory,
+              to verified partner organizations.
             </p>
           </div>
         </div>
@@ -256,7 +267,8 @@ function Redistribution({ organization }) {
               <tr>
                 <th>Medicine</th>
                 <th>Batch</th>
-                <th>Quantity</th>
+                <th>In stock</th>
+                <th>Offer surplus</th>
                 <th>Expiry</th>
                 <th>Offer status</th>
                 <th>Action</th>
@@ -264,71 +276,98 @@ function Redistribution({ organization }) {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="6" className="empty-table">Loading inventory...</td></tr>
+                <tr><td colSpan="7" className="empty-table">Loading inventory...</td></tr>
               ) : ownBatches.length ? (
                 ownBatches.map((batch) => {
                   const eligible =
                     batch.quantity > 0 &&
                     batch.expiry_date >= new Date().toISOString().slice(0, 10);
+                  const hasOfferedSurplus =
+                    Number(batch.offered_quantity) > 0;
                   const canOffer =
                     eligible &&
-                    ["unlisted", "offer_rejected"].includes(batch.batch_status);
+                    (
+                      ["unlisted", "offer_rejected"].includes(batch.batch_status) ||
+                      (
+                        batch.batch_status === "available" &&
+                        !hasOfferedSurplus
+                      )
+                    );
                   const alreadyListed =
                     batch.batch_status === "available" &&
+                    hasOfferedSurplus &&
                     organization?.is_verified;
+                  const awaitingOrganizationVerification =
+                    batch.batch_status === "available" &&
+                    hasOfferedSurplus &&
+                    !organization?.is_verified;
 
                   return (
                     <tr key={batch.id}>
                       <td>{batch.medicine_name}</td>
                       <td>{batch.batch_number}</td>
                       <td>{batch.quantity}</td>
+                      <td>
+                        {hasOfferedSurplus ? batch.offered_quantity : "—"}
+                      </td>
                       <td>{batch.expiry_date}</td>
                       <td>
                         {batch.batch_status === "pending_review"
                           ? "Pending review"
                           : alreadyListed
-                            ? "Available to partners"
+                            ? `Available to partners (${batch.offered_quantity})`
+                            : awaitingOrganizationVerification
+                              ? `Organization verification required (${batch.offered_quantity} offered)`
                             : batch.batch_status === "offer_rejected"
                               ? "Offer rejected"
-                              : batch.batch_status === "available" && !organization?.is_verified
-                                ? "Organization verification required"
+                              : batch.batch_status === "available"
+                                ? "No surplus listed"
                                 : batch.batch_status === "unlisted"
                                   ? "Not listed"
                                   : batch.batch_status}
                       </td>
                       <td>
                         {canOffer ? (
-                          <button
-                            className="btn btn-sm btn-outline-primary"
-                            onClick={() => offerOwnBatch(batch.id)}
-                            disabled={offeringBatchId !== null}
-                          >
-                            {offeringBatchId === batch.id
-                              ? "Submitting..."
-                              : "Submit offer"}
-                          </button>
-                        ) : alreadyListed || batch.batch_status === "pending_review" ? (
+                          <div className="redistribution-offer-action">
+                            <input
+                              className="form-control form-control-sm"
+                              type="number"
+                              min="1"
+                              max={batch.quantity}
+                              step="1"
+                              aria-label={`Surplus quantity for ${batch.medicine_name} batch ${batch.batch_number}`}
+                              value={offerQuantities[batch.id] || ""}
+                              onChange={(event) => {
+                                const { value } = event.target;
+                                setOfferQuantities((previous) => ({
+                                  ...previous,
+                                  [batch.id]: value,
+                                }));
+                              }}
+                              disabled={offeringBatchId !== null}
+                            />
+                            <button
+                              className="btn btn-sm btn-outline-primary"
+                              onClick={() => offerOwnBatch(batch.id)}
+                              disabled={offeringBatchId !== null}
+                            >
+                              {offeringBatchId === batch.id
+                                ? "Submitting..."
+                                : "Submit offer"}
+                            </button>
+                          </div>
+                        ) : alreadyListed ||
+                          awaitingOrganizationVerification ||
+                          batch.batch_status === "pending_review" ? (
                           "—"
-                        ) : !eligible ? (
-                          "Not eligible"
-                        ) : batch.batch_status === "available" && !organization?.is_verified ? (
-                          <button
-                            className="btn btn-sm btn-outline-primary"
-                            onClick={() => offerOwnBatch(batch.id)}
-                            disabled={offeringBatchId !== null}
-                          >
-                            {offeringBatchId === batch.id
-                              ? "Submitting..."
-                              : "Submit offer"}
-                          </button>
-                        ) : "—"}
+                        ) : !eligible ? "Not eligible" : "—"}
                       </td>
                     </tr>
                   );
                 })
               ) : (
                 <tr>
-                  <td colSpan="6" className="empty-table">
+                  <td colSpan="7" className="empty-table">
                     Add a medicine batch in Inventory before offering stock.
                   </td>
                 </tr>

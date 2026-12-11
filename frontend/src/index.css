@@ -961,6 +961,17 @@ body {
   line-height: 1.5;
 }
 
+.redistribution-offer-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 210px;
+}
+
+.redistribution-offer-action input {
+  max-width: 90px;
+}
+
 .form-field input,
 .form-field select,
 .redistribution-filters input,

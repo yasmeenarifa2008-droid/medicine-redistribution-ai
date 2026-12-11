@@ -7,6 +7,7 @@ from sqlalchemy import create_engine
 
 from app.migrations import (
     migrate_legacy_organizations,
+    migrate_medicine_offer_quantity,
     migrate_organization_auth_columns,
 )
 
@@ -143,6 +144,52 @@ class OrganizationMigrationTests(unittest.TestCase):
                     0,
                     None,
                 ),
+            )
+
+    def test_adds_offer_quantity_and_resets_legacy_pending_offers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "offers.db"
+            connection = sqlite3.connect(database_path)
+            connection.executescript(
+                """
+                CREATE TABLE medicine_batches (
+                    id INTEGER PRIMARY KEY,
+                    batch_status VARCHAR(30),
+                    quantity INTEGER NOT NULL
+                );
+                INSERT INTO medicine_batches VALUES
+                    (1, 'available', 20),
+                    (2, 'pending_review', 10);
+                """
+            )
+            connection.commit()
+            connection.close()
+
+            engine = create_engine(f"sqlite:///{database_path}")
+            migrate_medicine_offer_quantity(engine)
+            migrate_medicine_offer_quantity(engine)
+
+            connection = sqlite3.connect(database_path)
+            columns = {
+                row[1]
+                for row in connection.execute(
+                    "PRAGMA table_info(medicine_batches)"
+                ).fetchall()
+            }
+            batches = connection.execute(
+                "SELECT id, batch_status, offered_quantity "
+                "FROM medicine_batches ORDER BY id"
+            ).fetchall()
+            connection.close()
+            engine.dispose()
+
+            self.assertIn("offered_quantity", columns)
+            self.assertEqual(
+                batches,
+                [
+                    (1, "available", None),
+                    (2, "unlisted", None),
+                ]
             )
 
 

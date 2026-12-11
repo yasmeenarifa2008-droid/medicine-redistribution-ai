@@ -209,3 +209,30 @@ def migrate_organization_auth_columns(engine: Engine) -> None:
         connection.exec_driver_sql(
             "UPDATE organizations SET is_active = 0 WHERE is_active IS NULL"
         )
+
+
+def migrate_medicine_offer_quantity(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
+
+    inspector = inspect(engine)
+    if not inspector.has_table("medicine_batches"):
+        return
+
+    columns = {
+        column["name"]
+        for column in inspector.get_columns("medicine_batches")
+    }
+
+    with engine.begin() as connection:
+        if "offered_quantity" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE medicine_batches "
+                "ADD COLUMN offered_quantity INTEGER"
+            )
+        connection.exec_driver_sql(
+            "UPDATE medicine_batches "
+            "SET batch_status = 'unlisted' "
+            "WHERE batch_status = 'pending_review' "
+            "AND offered_quantity IS NULL"
+        )

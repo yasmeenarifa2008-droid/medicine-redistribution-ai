@@ -9,7 +9,10 @@ from app.models.medicine import MedicineBatch
 from app.models.organization import Organization
 from app.models.redistribution import RedistributionRequest, Transfer
 from app.security import get_current_organization, require_admin_key
-from app.schemas.redistribution import RedistributionRequestCreate
+from app.schemas.redistribution import (
+    RedistributionOfferCreate,
+    RedistributionRequestCreate,
+)
 
 router = APIRouter(
     prefix="/api/redistribution",
@@ -32,6 +35,8 @@ def get_available_batches(
     ).filter(
         MedicineBatch.organization_id != organization.id,
         MedicineBatch.batch_status == "available",
+        MedicineBatch.offered_quantity > 0,
+        MedicineBatch.offered_quantity <= MedicineBatch.quantity,
         MedicineBatch.expiry_date >= date.today(),
         MedicineBatch.quantity > 0,
         Organization.is_verified.is_(True),
@@ -45,7 +50,7 @@ def get_available_batches(
                 "id": batch.id,
                 "medicine_name": batch.medicine_name,
                 "batch_number": batch.batch_number,
-                "quantity": batch.quantity,
+                "quantity": batch.offered_quantity,
                 "expiry_date": batch.expiry_date,
                 "owner_organization_id": batch.organization_id
             }
@@ -57,6 +62,7 @@ def get_available_batches(
 @router.post("/offers/{batch_id}", status_code=202)
 def submit_batch_offer(
     batch_id: int,
+    offer: RedistributionOfferCreate,
     db: Session = Depends(get_db),
     organization: Organization = Depends(get_current_organization)
 ):
@@ -69,15 +75,25 @@ def submit_batch_offer(
             status_code=404,
             detail="Medicine batch not found in your inventory"
         )
-    if batch.quantity <= 0 or batch.expiry_date < date.today():
+    if (
+        batch.quantity <= 0
+        or batch.expiry_date < date.today()
+        or offer.offered_quantity > batch.quantity
+    ):
         raise HTTPException(
             status_code=400,
-            detail="Only unexpired batches with available stock can be offered"
+            detail=(
+                "Offer quantity must be available in the unexpired batch"
+            )
         )
-    if batch.batch_status == "available" and organization.is_verified:
+    if (
+        batch.batch_status == "available"
+        and (batch.offered_quantity or 0) > 0
+        and organization.is_verified
+    ):
         raise HTTPException(
             status_code=409,
-            detail="This batch is already available to verified partners"
+            detail="This batch already has surplus available to partners"
         )
     if batch.batch_status not in {"unlisted", "offer_rejected", "available"}:
         raise HTTPException(
@@ -88,9 +104,14 @@ def submit_batch_offer(
     updated = db.query(MedicineBatch).filter(
         MedicineBatch.id == batch.id,
         MedicineBatch.organization_id == organization.id,
-        MedicineBatch.batch_status == batch.batch_status
+        MedicineBatch.batch_status == batch.batch_status,
+        MedicineBatch.quantity >= offer.offered_quantity,
+        MedicineBatch.expiry_date >= date.today()
     ).update(
-        {MedicineBatch.batch_status: "pending_review"},
+        {
+            MedicineBatch.batch_status: "pending_review",
+            MedicineBatch.offered_quantity: offer.offered_quantity
+        },
         synchronize_session=False
     )
     if updated != 1:
@@ -103,10 +124,12 @@ def submit_batch_offer(
     db.commit()
     return {
         "message": (
-            "Stock offer submitted. It will be available to verified "
-            "partners after organization verification and administrator review."
+            "Surplus offer submitted. Only the offered quantity will be "
+            "available to verified partners after organization verification "
+            "and administrator review."
         ),
         "batch_id": batch.id,
+        "offered_quantity": offer.offered_quantity,
         "status": "pending_review"
     }
 
@@ -131,6 +154,7 @@ def get_pending_offers(
                 "medicine_name": batch.medicine_name,
                 "batch_number": batch.batch_number,
                 "quantity": batch.quantity,
+                "offered_quantity": batch.offered_quantity,
                 "expiry_date": batch.expiry_date,
                 "organization_id": organization.id,
                 "organization_name": organization.name,
@@ -170,16 +194,24 @@ def approve_batch_offer(
             status_code=400,
             detail="The offering organization must be active and verified"
         )
-    if batch.quantity <= 0 or batch.expiry_date < date.today():
+    if (
+        batch.quantity <= 0
+        or batch.offered_quantity is None
+        or batch.offered_quantity <= 0
+        or batch.offered_quantity > batch.quantity
+        or batch.expiry_date < date.today()
+    ):
         raise HTTPException(
             status_code=400,
-            detail="Only unexpired batches with available stock can be offered"
+            detail="Only valid, unexpired surplus offers can be approved"
         )
 
     updated = db.query(MedicineBatch).filter(
         MedicineBatch.id == batch.id,
         MedicineBatch.batch_status == "pending_review",
         MedicineBatch.quantity > 0,
+        MedicineBatch.offered_quantity == batch.offered_quantity,
+        MedicineBatch.offered_quantity <= MedicineBatch.quantity,
         MedicineBatch.expiry_date >= date.today()
     ).update(
         {MedicineBatch.batch_status: "available"},
@@ -209,7 +241,10 @@ def reject_batch_offer(
         MedicineBatch.id == batch_id,
         MedicineBatch.batch_status == "pending_review"
     ).update(
-        {MedicineBatch.batch_status: "offer_rejected"},
+        {
+            MedicineBatch.batch_status: "offer_rejected",
+            MedicineBatch.offered_quantity: None
+        },
         synchronize_session=False
     )
     if updated != 1:
@@ -291,6 +326,14 @@ def create_request(
         raise HTTPException(
             status_code=400,
             detail="Requested quantity exceeds available stock"
+        )
+    if (
+        batch.offered_quantity is None
+        or batch.offered_quantity < request.requested_quantity
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Requested quantity exceeds the offered surplus"
         )
 
     new_request = RedistributionRequest(
@@ -394,6 +437,8 @@ def approve_request(
         batch.batch_status != "available"
         or batch.expiry_date < date.today()
         or batch.quantity < request.requested_quantity
+        or batch.offered_quantity is None
+        or batch.offered_quantity < request.requested_quantity
         or owner is None
         or not owner.is_verified
         or not owner.is_active
@@ -422,11 +467,14 @@ def approve_request(
         MedicineBatch.id == batch.id,
         MedicineBatch.batch_status == "available",
         MedicineBatch.expiry_date >= date.today(),
-        MedicineBatch.quantity >= request.requested_quantity
+        MedicineBatch.quantity >= request.requested_quantity,
+        MedicineBatch.offered_quantity >= request.requested_quantity
     ).update(
         {
             MedicineBatch.quantity:
-                MedicineBatch.quantity - request.requested_quantity
+                MedicineBatch.quantity - request.requested_quantity,
+            MedicineBatch.offered_quantity:
+                MedicineBatch.offered_quantity - request.requested_quantity
         },
         synchronize_session=False
     )

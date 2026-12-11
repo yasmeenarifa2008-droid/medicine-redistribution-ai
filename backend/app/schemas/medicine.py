@@ -31,5 +31,6 @@ class MedicineUpdate(MedicineFields):
 
 class MedicineResponse(MedicineCreate):
     id: int
+    offered_quantity: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)

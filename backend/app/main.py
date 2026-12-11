@@ -5,6 +5,7 @@ from dotenv import load_dotenv
 
 from app.database import Base, engine
 from app.migrations import (
+    migrate_medicine_offer_quantity,
     migrate_legacy_organizations,
     migrate_organization_auth_columns,
 )
@@ -33,6 +34,7 @@ from app.routes.redistribution import (
 
 migrate_legacy_organizations(engine)
 migrate_organization_auth_columns(engine)
+migrate_medicine_offer_quantity(engine)
 Base.metadata.create_all(bind=engine)
 load_dotenv()
 

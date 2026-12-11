@@ -15,9 +15,13 @@ from app.routes.redistribution import (
     approve_batch_offer,
     complete_transfer,
     create_request,
+    get_available_batches,
     submit_batch_offer,
 )
-from app.schemas.redistribution import RedistributionRequestCreate
+from app.schemas.redistribution import (
+    RedistributionOfferCreate,
+    RedistributionRequestCreate,
+)
 
 
 class RedistributionWorkflowTests(unittest.TestCase):
@@ -55,7 +59,8 @@ class RedistributionWorkflowTests(unittest.TestCase):
             expiry_date=date.today() + timedelta(days=365),
             quantity=20,
             organization_id=owner.id,
-            batch_status="available"
+            batch_status="available",
+            offered_quantity=20
         )
         self.session.add(batch)
         self.session.commit()
@@ -146,13 +151,34 @@ class RedistributionWorkflowTests(unittest.TestCase):
     def test_batch_offer_requires_verification_and_reviewer_approval(self):
         batch = self.session.query(MedicineBatch).one()
         batch.batch_status = "unlisted"
+        batch.offered_quantity = None
         self.owner.is_verified = False
         self.session.commit()
 
-        submitted = submit_batch_offer(batch.id, self.session, self.owner)
+        with self.assertRaises(HTTPException) as excessive_offer:
+            submit_batch_offer(
+                batch.id,
+                RedistributionOfferCreate(offered_quantity=21),
+                self.session,
+                self.owner
+            )
+        self.assertEqual(excessive_offer.exception.status_code, 400)
+
+        submitted = submit_batch_offer(
+            batch.id,
+            RedistributionOfferCreate(offered_quantity=7),
+            self.session,
+            self.owner
+        )
         self.assertEqual(submitted["status"], "pending_review")
+        self.assertEqual(submitted["offered_quantity"], 7)
         self.session.refresh(batch)
         self.assertEqual(batch.batch_status, "pending_review")
+        self.assertEqual(batch.offered_quantity, 7)
+        self.assertEqual(
+            get_available_batches(self.session, self.recipient)["total"],
+            0
+        )
 
         with self.assertRaises(HTTPException) as unverified_owner:
             approve_batch_offer(batch.id, self.session, None)
@@ -165,6 +191,43 @@ class RedistributionWorkflowTests(unittest.TestCase):
         self.assertEqual(approved["status"], "available")
         self.session.refresh(batch)
         self.assertEqual(batch.batch_status, "available")
+        self.assertEqual(batch.offered_quantity, 7)
+
+        partner_stock = get_available_batches(
+            self.session,
+            self.recipient
+        )
+        self.assertEqual(partner_stock["total"], 1)
+        self.assertEqual(partner_stock["batches"][0]["quantity"], 7)
+
+        with self.assertRaises(HTTPException) as over_offer:
+            create_request(
+                RedistributionRequestCreate(
+                    batch_id=batch.id,
+                    requested_quantity=8
+                ),
+                self.session,
+                self.recipient
+            )
+        self.assertEqual(over_offer.exception.status_code, 400)
+
+        request = create_request(
+            RedistributionRequestCreate(
+                batch_id=batch.id,
+                requested_quantity=7
+            ),
+            self.session,
+            self.recipient
+        )
+        transfer = approve_request(
+            request["request_id"],
+            self.session,
+            None
+        )
+        self.assertEqual(transfer["remaining_quantity"], 13)
+        self.session.refresh(batch)
+        self.assertEqual(batch.quantity, 13)
+        self.assertEqual(batch.offered_quantity, 0)
 
 
 if __name__ == "__main__":

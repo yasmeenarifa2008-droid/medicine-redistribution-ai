@@ -79,6 +79,17 @@ def update_medicine(
             status_code=404,
             detail="Medicine batch not found"
         )
+    if (
+        batch.offered_quantity is not None
+        and medicine.quantity < batch.offered_quantity
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Inventory quantity cannot be lower than the amount "
+                "currently offered for redistribution"
+            )
+        )
 
     for field, value in medicine.model_dump(
         exclude={"organization_id"}

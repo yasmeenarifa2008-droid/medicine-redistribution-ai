@@ -89,6 +89,17 @@ class OrganizationDataRouteTests(unittest.TestCase):
         self.assertEqual(saved.quantity, 15)
         self.assertEqual(saved.batch_status, "available")
 
+        self.batch.offered_quantity = 12
+        self.session.commit()
+        with self.assertRaises(HTTPException) as below_offered_stock:
+            update_medicine(
+                self.batch.id,
+                update.model_copy(update={"quantity": 11}),
+                self.session,
+                self.organization
+            )
+        self.assertEqual(below_offered_stock.exception.status_code, 409)
+
         with self.assertRaises(HTTPException) as mismatched_tenant_id:
             update_medicine(
                 self.batch.id,
@@ -122,6 +133,7 @@ class OrganizationDataRouteTests(unittest.TestCase):
         )
 
         self.assertEqual(created.batch_status, "unlisted")
+        self.assertIsNone(created.offered_quantity)
 
     def test_consumption_history_is_scoped_and_exactly_filtered(self):
         record = add_consumption_record(
