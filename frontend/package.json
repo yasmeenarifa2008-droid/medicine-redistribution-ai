@@ -11,8 +11,11 @@
   },
   "dependencies": {
     "bootstrap": "^5.3.9",
+    "chart.js": "^4.6.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-chartjs-2": "^6.0.0",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
