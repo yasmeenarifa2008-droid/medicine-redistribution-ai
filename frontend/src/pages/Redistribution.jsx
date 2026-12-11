@@ -245,7 +245,19 @@ function Redistribution({ organization }) {
                 ))}
               </select>
               {!availableBatches.length && !loading && (
-                <small>No active, verified organization batches are currently eligible.</small>
+                <small className="redistribution-stock-empty">
+                  No eligible stock is available. Another active, verified
+                  organization must have an unexpired available batch before
+                  you can submit a request.
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary btn-sm"
+                    onClick={loadRedistribution}
+                    disabled={loading}
+                  >
+                    Refresh eligible stock
+                  </button>
+                </small>
               )}
             </div>
             <div className="form-field">
