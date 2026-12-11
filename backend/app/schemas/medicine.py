@@ -22,7 +22,7 @@ class MedicineFields(BaseModel):
 
 class MedicineCreate(MedicineFields):
     organization_id: Optional[int] = None
-    batch_status: str = Field(default="available", max_length=30)
+    batch_status: str = Field(default="unlisted", max_length=30)
 
 
 class MedicineUpdate(MedicineFields):

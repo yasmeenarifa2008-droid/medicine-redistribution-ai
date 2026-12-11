@@ -15,6 +15,10 @@ router = APIRouter(
     prefix="/api/redistribution",
     tags=["Redistribution"]
 )
+admin_router = APIRouter(
+    prefix="/api/admin/redistribution",
+    tags=["Admin redistribution review"]
+)
 
 
 @router.get("/available-batches")
@@ -47,6 +51,186 @@ def get_available_batches(
             }
             for batch in batches
         ]
+    }
+
+
+@router.post("/offers/{batch_id}", status_code=202)
+def submit_batch_offer(
+    batch_id: int,
+    db: Session = Depends(get_db),
+    organization: Organization = Depends(get_current_organization)
+):
+    batch = db.query(MedicineBatch).filter(
+        MedicineBatch.id == batch_id,
+        MedicineBatch.organization_id == organization.id
+    ).first()
+    if batch is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Medicine batch not found in your inventory"
+        )
+    if batch.quantity <= 0 or batch.expiry_date < date.today():
+        raise HTTPException(
+            status_code=400,
+            detail="Only unexpired batches with available stock can be offered"
+        )
+    if batch.batch_status == "available" and organization.is_verified:
+        raise HTTPException(
+            status_code=409,
+            detail="This batch is already available to verified partners"
+        )
+    if batch.batch_status not in {"unlisted", "offer_rejected", "available"}:
+        raise HTTPException(
+            status_code=409,
+            detail="This batch already has a redistribution review in progress"
+        )
+
+    updated = db.query(MedicineBatch).filter(
+        MedicineBatch.id == batch.id,
+        MedicineBatch.organization_id == organization.id,
+        MedicineBatch.batch_status == batch.batch_status
+    ).update(
+        {MedicineBatch.batch_status: "pending_review"},
+        synchronize_session=False
+    )
+    if updated != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Batch status changed before the offer could be submitted"
+        )
+
+    db.commit()
+    return {
+        "message": (
+            "Stock offer submitted. It will be available to verified "
+            "partners after organization verification and administrator review."
+        ),
+        "batch_id": batch.id,
+        "status": "pending_review"
+    }
+
+
+@admin_router.get("/offers/pending")
+def get_pending_offers(
+    db: Session = Depends(get_db),
+    _: None = Depends(require_admin_key)
+):
+    batches = db.query(MedicineBatch, Organization).join(
+        Organization,
+        MedicineBatch.organization_id == Organization.id
+    ).filter(
+        MedicineBatch.batch_status == "pending_review"
+    ).order_by(MedicineBatch.id).all()
+
+    return {
+        "total": len(batches),
+        "offers": [
+            {
+                "batch_id": batch.id,
+                "medicine_name": batch.medicine_name,
+                "batch_number": batch.batch_number,
+                "quantity": batch.quantity,
+                "expiry_date": batch.expiry_date,
+                "organization_id": organization.id,
+                "organization_name": organization.name,
+                "organization_is_verified": organization.is_verified,
+                "organization_is_active": organization.is_active
+            }
+            for batch, organization in batches
+        ]
+    }
+
+
+@admin_router.post("/offers/{batch_id}/approve")
+def approve_batch_offer(
+    batch_id: int,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_admin_key)
+):
+    batch = db.query(MedicineBatch).filter(
+        MedicineBatch.id == batch_id
+    ).first()
+    if batch is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Medicine batch not found"
+        )
+    if batch.batch_status != "pending_review":
+        raise HTTPException(
+            status_code=409,
+            detail="Only stock offers pending review can be approved"
+        )
+
+    owner = db.query(Organization).filter(
+        Organization.id == batch.organization_id
+    ).first()
+    if owner is None or not owner.is_verified or not owner.is_active:
+        raise HTTPException(
+            status_code=400,
+            detail="The offering organization must be active and verified"
+        )
+    if batch.quantity <= 0 or batch.expiry_date < date.today():
+        raise HTTPException(
+            status_code=400,
+            detail="Only unexpired batches with available stock can be offered"
+        )
+
+    updated = db.query(MedicineBatch).filter(
+        MedicineBatch.id == batch.id,
+        MedicineBatch.batch_status == "pending_review",
+        MedicineBatch.quantity > 0,
+        MedicineBatch.expiry_date >= date.today()
+    ).update(
+        {MedicineBatch.batch_status: "available"},
+        synchronize_session=False
+    )
+    if updated != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Batch eligibility changed before the offer could be approved"
+        )
+
+    db.commit()
+    return {
+        "batch_id": batch.id,
+        "status": "available"
+    }
+
+
+@admin_router.post("/offers/{batch_id}/reject")
+def reject_batch_offer(
+    batch_id: int,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_admin_key)
+):
+    updated = db.query(MedicineBatch).filter(
+        MedicineBatch.id == batch_id,
+        MedicineBatch.batch_status == "pending_review"
+    ).update(
+        {MedicineBatch.batch_status: "offer_rejected"},
+        synchronize_session=False
+    )
+    if updated != 1:
+        db.rollback()
+        exists = db.query(MedicineBatch.id).filter(
+            MedicineBatch.id == batch_id
+        ).first()
+        if exists is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Medicine batch not found"
+            )
+        raise HTTPException(
+            status_code=409,
+            detail="Only stock offers pending review can be rejected"
+        )
+
+    db.commit()
+    return {
+        "batch_id": batch_id,
+        "status": "offer_rejected"
     }
 
 

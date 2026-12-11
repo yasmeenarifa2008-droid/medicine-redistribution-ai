@@ -25,7 +25,10 @@ from app.routes.expiry import router as expiry_router
 from app.routes.organizations import router as organizations_router
 from app.routes.auth import admin_router, router as auth_router
 from app.routes.forecast import router as forecast_router
-from app.routes.redistribution import router as redistribution_router
+from app.routes.redistribution import (
+    admin_router as admin_redistribution_router,
+    router as redistribution_router
+)
 
 
 migrate_legacy_organizations(engine)
@@ -73,3 +76,4 @@ app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(forecast_router)
 app.include_router(redistribution_router)
+app.include_router(admin_redistribution_router)

@@ -7,6 +7,7 @@ import {
   getOrganizations,
   getRedistributionRequests,
   getTransfers,
+  submitRedistributionOffer,
 } from "../services/api";
 
 function Redistribution({ organization }) {
@@ -21,6 +22,7 @@ function Redistribution({ organization }) {
   const [formData, setFormData] = useState({ batch_id: "", quantity: "" });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [offeringBatchId, setOfferingBatchId] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -163,6 +165,21 @@ function Redistribution({ organization }) {
     }
   };
 
+  const offerOwnBatch = async (batchId) => {
+    setError("");
+    setNotice("");
+    setOfferingBatchId(batchId);
+    try {
+      const response = await submitRedistributionOffer(batchId);
+      setNotice(response.message);
+      await loadRedistribution();
+    } catch (offerError) {
+      setError(offerError.message);
+    } finally {
+      setOfferingBatchId(null);
+    }
+  };
+
   const countStatus = (status) =>
     requests.filter((request) => request.status === status).length;
 
@@ -223,13 +240,122 @@ function Redistribution({ organization }) {
         </div>
       </div>
 
+      <div className="redistribution-section">
+        <div className="section-heading">
+          <div>
+            <h3>Offer Your Inventory</h3>
+            <p>
+              Submit your own unexpired stock for administrator review.
+              Approved batches become visible to verified partner organizations.
+            </p>
+          </div>
+        </div>
+        <div className="table-container">
+          <table className="redistribution-table">
+            <thead>
+              <tr>
+                <th>Medicine</th>
+                <th>Batch</th>
+                <th>Quantity</th>
+                <th>Expiry</th>
+                <th>Offer status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan="6" className="empty-table">Loading inventory...</td></tr>
+              ) : ownBatches.length ? (
+                ownBatches.map((batch) => {
+                  const eligible =
+                    batch.quantity > 0 &&
+                    batch.expiry_date >= new Date().toISOString().slice(0, 10);
+                  const canOffer =
+                    eligible &&
+                    ["unlisted", "offer_rejected"].includes(batch.batch_status);
+                  const alreadyListed =
+                    batch.batch_status === "available" &&
+                    organization?.is_verified;
+
+                  return (
+                    <tr key={batch.id}>
+                      <td>{batch.medicine_name}</td>
+                      <td>{batch.batch_number}</td>
+                      <td>{batch.quantity}</td>
+                      <td>{batch.expiry_date}</td>
+                      <td>
+                        {batch.batch_status === "pending_review"
+                          ? "Pending review"
+                          : alreadyListed
+                            ? "Available to partners"
+                            : batch.batch_status === "offer_rejected"
+                              ? "Offer rejected"
+                              : batch.batch_status === "available" && !organization?.is_verified
+                                ? "Organization verification required"
+                                : batch.batch_status === "unlisted"
+                                  ? "Not listed"
+                                  : batch.batch_status}
+                      </td>
+                      <td>
+                        {canOffer ? (
+                          <button
+                            className="btn btn-sm btn-outline-primary"
+                            onClick={() => offerOwnBatch(batch.id)}
+                            disabled={offeringBatchId !== null}
+                          >
+                            {offeringBatchId === batch.id
+                              ? "Submitting..."
+                              : "Submit offer"}
+                          </button>
+                        ) : alreadyListed || batch.batch_status === "pending_review" ? (
+                          "—"
+                        ) : !eligible ? (
+                          "Not eligible"
+                        ) : batch.batch_status === "available" && !organization?.is_verified ? (
+                          <button
+                            className="btn btn-sm btn-outline-primary"
+                            onClick={() => offerOwnBatch(batch.id)}
+                            disabled={offeringBatchId !== null}
+                          >
+                            {offeringBatchId === batch.id
+                              ? "Submitting..."
+                              : "Submit offer"}
+                          </button>
+                        ) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan="6" className="empty-table">
+                    Add a medicine batch in Inventory before offering stock.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {!organization?.is_verified && (
+          <small className="redistribution-stock-empty">
+            An administrator must verify your organization and approve the
+            offer before partner organizations can request this stock.
+          </small>
+        )}
+      </div>
+
       {showForm && (
         <div className="redistribution-form-card">
           <h3>Create Redistribution Request</h3>
-          <p>Request stock for {organization?.name || "your organization"}.</p>
+          <p>
+            Request stock from another verified organization for{" "}
+            {organization?.name || "your organization"}.
+          </p>
           <form onSubmit={submitRequest} className="redistribution-form">
             <div className="form-field">
-              <label htmlFor="batch_id">Available medicine batch</label>
+              <label htmlFor="batch_id">
+                Available stock from another organization
+              </label>
               <select
                 id="batch_id"
                 name="batch_id"

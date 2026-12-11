@@ -12,8 +12,10 @@ from app.models.organization import Organization
 from app.models.redistribution import RedistributionRequest, Transfer
 from app.routes.redistribution import (
     approve_request,
+    approve_batch_offer,
     complete_transfer,
     create_request,
+    submit_batch_offer,
 )
 from app.schemas.redistribution import RedistributionRequestCreate
 
@@ -140,6 +142,29 @@ class RedistributionWorkflowTests(unittest.TestCase):
         ).one()
         self.assertEqual(saved_request.status, "pending")
         self.assertEqual(self.session.query(Transfer).count(), 0)
+
+    def test_batch_offer_requires_verification_and_reviewer_approval(self):
+        batch = self.session.query(MedicineBatch).one()
+        batch.batch_status = "unlisted"
+        self.owner.is_verified = False
+        self.session.commit()
+
+        submitted = submit_batch_offer(batch.id, self.session, self.owner)
+        self.assertEqual(submitted["status"], "pending_review")
+        self.session.refresh(batch)
+        self.assertEqual(batch.batch_status, "pending_review")
+
+        with self.assertRaises(HTTPException) as unverified_owner:
+            approve_batch_offer(batch.id, self.session, None)
+        self.assertEqual(unverified_owner.exception.status_code, 400)
+        self.assertEqual(batch.batch_status, "pending_review")
+
+        self.owner.is_verified = True
+        self.session.commit()
+        approved = approve_batch_offer(batch.id, self.session, None)
+        self.assertEqual(approved["status"], "available")
+        self.session.refresh(batch)
+        self.assertEqual(batch.batch_status, "available")
 
 
 if __name__ == "__main__":

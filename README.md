@@ -47,7 +47,12 @@ admin key in frontend code.
 Signed-in organizations can create and edit their own inventory batches, record
 daily consumption through `/api/consumption/`, and view forecasts based on that
 history. Synthetic demo history is added only when the organization has no
-consumption records. Redistribution approvals are reviewer-gated; completed
+consumption records. New inventory batches remain unlisted until their owner
+submits an offer from the Redistribution page. Reviewers can inspect offers
+with `GET /api/admin/redistribution/offers/pending`, then approve or reject
+them through the corresponding `/approve` or `/reject` endpoints. Only
+verified organizations' approved, unexpired batches appear to partner
+organizations. Redistribution approvals are reviewer-gated; completed
 transfers update both the transfer and request status.
 
 ## Run the frontend

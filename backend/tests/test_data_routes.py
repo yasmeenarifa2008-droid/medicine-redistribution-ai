@@ -15,9 +15,9 @@ from app.routes.consumption import (
     add_consumption_record,
     get_consumption_records,
 )
-from app.routes.inventory import update_medicine
+from app.routes.inventory import add_medicine, update_medicine
 from app.schemas.consumption import ConsumptionCreate
-from app.schemas.medicine import MedicineUpdate
+from app.schemas.medicine import MedicineCreate, MedicineUpdate
 from app.services.forecast_service import forecast_demand
 
 
@@ -106,6 +106,22 @@ class OrganizationDataRouteTests(unittest.TestCase):
                 self.other_organization
             )
         self.assertEqual(hidden_batch.exception.status_code, 404)
+
+    def test_new_inventory_starts_unlisted_until_redistribution_review(self):
+        created = add_medicine(
+            MedicineCreate(
+                medicine_name="Amoxicillin",
+                manufacturer="Test Manufacturer",
+                batch_number="TEST-NEW",
+                manufacturing_date=date.today() - timedelta(days=10),
+                expiry_date=date.today() + timedelta(days=180),
+                quantity=12
+            ),
+            self.session,
+            self.organization
+        )
+
+        self.assertEqual(created.batch_status, "unlisted")
 
     def test_consumption_history_is_scoped_and_exactly_filtered(self):
         record = add_consumption_record(

@@ -31,6 +31,7 @@ def add_medicine(
         )
 
     medicine_data = medicine.model_dump(exclude={"organization_id"})
+    medicine_data["batch_status"] = "unlisted"
     new_medicine = MedicineBatch(
         **medicine_data,
         organization_id=organization.id

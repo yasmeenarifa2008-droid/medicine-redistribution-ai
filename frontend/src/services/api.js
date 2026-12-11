@@ -136,6 +136,12 @@ export function getAvailableBatches() {
   return apiRequest("/api/redistribution/available-batches");
 }
 
+export function submitRedistributionOffer(batchId) {
+  return apiRequest(`/api/redistribution/offers/${batchId}`, {
+    method: "POST",
+  });
+}
+
 export function getRedistributionRequests() {
   return apiRequest("/api/redistribution/requests");
 }
