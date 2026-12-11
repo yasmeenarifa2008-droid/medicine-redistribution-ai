@@ -29,12 +29,13 @@ a unique random admin key (for example, generate one with
 `python -c "import secrets; print(secrets.token_urlsafe(32))"`). The key is
 used only for reviewer actions in the prototype; do not commit `backend/.env`.
 
-New organization registrations remain pending and cannot sign in until a
-reviewer verifies them. In Swagger, use `GET /api/admin/organizations/pending`
-with the `X-Admin-Key` header to review registrations, then use
-`POST /api/admin/organizations/{id}/verify` or `/reject`. Organization API
-access uses expiring bearer sessions. This demo authentication is not a
-production identity or role-management system.
+New organization registrations can sign in immediately and manage their own
+data. They remain unverified until reviewed, so they cannot appear as verified
+partners or participate in redistribution. In Swagger, use
+`GET /api/admin/organizations/pending` with the `X-Admin-Key` header to review
+registrations, then use `POST /api/admin/organizations/{id}/verify` or
+`/reject`. Organization API access uses expiring bearer sessions. This demo
+authentication is not a production identity or role-management system.
 
 For a legacy organization that has no login credentials, an administrator must
 first call `PUT /api/admin/organizations/{id}/credentials` with its email and a
@@ -62,9 +63,9 @@ npm.cmd run dev
 Open the Vite URL shown in the terminal (normally `http://localhost:5173`).
 The frontend calls the backend at `http://127.0.0.1:8000` by default. Change
 `VITE_API_BASE_URL` in `frontend/.env.local` only if the backend uses another
-URL. Sign in with an active, verified organization. New registrations remain
-pending until reviewed; forecasting demo history is synthetic and clearly
-labelled as such.
+URL. Newly registered organizations can sign in immediately; administrator
+verification is still required before redistribution. Forecasting demo
+history is synthetic and clearly labelled as such.
 
 ## Run backend tests
 

@@ -67,11 +67,13 @@ def register_organization(
     db.refresh(organization)
     return {
         "message": (
-            "Registration submitted. An administrator must verify the "
-            "organization before it can sign in."
+            "Registration successful. You can sign in now. Administrator "
+            "verification is required before your organization can participate "
+            "in redistribution."
         ),
         "organization_id": organization.id,
-        "status": "pending_verification"
+        "status": "active",
+        "verification_status": "pending"
     }
 
 
@@ -97,11 +99,6 @@ def login_organization(
         raise HTTPException(
             status_code=403,
             detail="This organization account is inactive"
-        )
-    if not organization.is_verified:
-        raise HTTPException(
-            status_code=403,
-            detail="Organization verification is required before sign in"
         )
 
     access_token = create_session_token(db, organization)

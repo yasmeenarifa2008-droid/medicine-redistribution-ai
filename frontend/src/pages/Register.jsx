@@ -263,10 +263,11 @@ function Register() {
             </div>
 
             <div className="verification-note">
-              <strong>Organization Verification</strong>
+              <strong>Sign in immediately</strong>
               <p>
-                Your organization will remain pending verification
-                until reviewed by an authorized administrator.
+                You can sign in as soon as registration is complete.
+                Administrator verification is still required before your
+                organization can participate in redistribution.
               </p>
             </div>
 

@@ -113,11 +113,7 @@ def get_current_organization(
     organization = db.query(Organization).filter(
         Organization.id == session.organization_id
     ).first()
-    if (
-        organization is None
-        or not organization.is_active
-        or not organization.is_verified
-    ):
+    if organization is None or not organization.is_active:
         db.delete(session)
         db.commit()
         raise HTTPException(

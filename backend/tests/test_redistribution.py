@@ -10,7 +10,12 @@ from app.database import Base
 from app.models.medicine import MedicineBatch
 from app.models.organization import Organization
 from app.models.redistribution import RedistributionRequest, Transfer
-from app.routes.redistribution import approve_request, complete_transfer
+from app.routes.redistribution import (
+    approve_request,
+    complete_transfer,
+    create_request,
+)
+from app.schemas.redistribution import RedistributionRequestCreate
 
 
 class RedistributionWorkflowTests(unittest.TestCase):
@@ -109,6 +114,29 @@ class RedistributionWorkflowTests(unittest.TestCase):
 
         transfer = self.session.query(Transfer).one()
         self.assertEqual(transfer.status, "completed")
+
+    def test_unverified_recipient_cannot_request_or_receive_stock(self):
+        self.recipient.is_verified = False
+        self.session.commit()
+        batch = self.session.query(MedicineBatch).one()
+
+        with self.assertRaises(HTTPException) as request_error:
+            create_request(
+                RedistributionRequestCreate(
+                    batch_id=batch.id,
+                    requested_quantity=1
+                ),
+                self.session,
+                self.recipient
+            )
+        self.assertEqual(request_error.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as approval_error:
+            approve_request(self.request.id, self.session, None)
+        self.assertEqual(approval_error.exception.status_code, 400)
+        self.assertEqual(batch.quantity, 20)
+        self.assertEqual(self.request.status, "pending")
+        self.assertEqual(self.session.query(Transfer).count(), 0)
 
 
 if __name__ == "__main__":
