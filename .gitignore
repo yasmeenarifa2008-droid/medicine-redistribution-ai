@@ -208,6 +208,19 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# Local application data and secrets
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.bak
+.env.*
+!.env.example
+
+# JavaScript dependencies and build output
+node_modules/
+dist/
+
 # Ruff stuff:
 .ruff_cache/
 

@@ -1,0 +1,328 @@
+
+/* AUTHENTICATION PAGE */
+
+.auth-page {
+  min-height: 100vh;
+  display: flex;
+  background: #f4f8fb;
+}
+
+/* BRAND PANEL */
+
+.auth-brand-panel {
+  width: 40%;
+  min-height: 100vh;
+  background: linear-gradient(145deg, #12344a, #176b78);
+  color: white;
+  padding: 55px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.auth-brand-icon {
+  width: 48px;
+  height: 48px;
+  background: #16b6a6;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+}
+
+.auth-brand h2 {
+  font-size: 25px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.auth-brand-content {
+  max-width: 450px;
+}
+
+.auth-brand-content h1 {
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-bottom: 22px;
+}
+
+.auth-brand-content p {
+  color: #d0e4e8;
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.auth-brand-footer {
+  color: #c1d9df;
+  font-size: 12px;
+}
+
+/* FORM PANEL */
+
+.auth-form-panel {
+  width: 60%;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 45px 30px;
+}
+
+.auth-form-container {
+  width: 100%;
+  max-width: 440px;
+}
+
+.auth-heading {
+  margin-bottom: 32px;
+}
+
+.auth-heading span {
+  color: #139d92;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 2px;
+}
+
+.auth-heading h2 {
+  font-size: 28px;
+  font-weight: 700;
+  color: #19394c;
+  margin: 12px 0;
+}
+
+.auth-heading p {
+  color: #8795a0;
+  font-size: 14px;
+}
+
+/* FORM INPUTS */
+
+.form-group-custom {
+  margin-bottom: 19px;
+}
+
+.form-group-custom label {
+  display: block;
+  margin-bottom: 8px;
+  color: #314958;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.form-group-custom input,
+.form-group-custom select,
+.form-group-custom textarea {
+  width: 100%;
+  padding: 13px 14px;
+  border: 1px solid #dce5eb;
+  border-radius: 8px;
+  background: white;
+  outline: none;
+  color: #263747;
+  font-size: 13px;
+  transition: 0.2s;
+}
+
+.form-group-custom input:focus,
+.form-group-custom select:focus,
+.form-group-custom textarea:focus {
+  border-color: #16a69b;
+  box-shadow: 0 0 0 3px rgba(22, 166, 155, 0.1);
+}
+
+.form-group-custom textarea {
+  resize: vertical;
+}
+
+.password-wrapper {
+  position: relative;
+}
+
+.password-wrapper input {
+  padding-right: 65px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: #119b91;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* BUTTON */
+
+.auth-submit-btn {
+  width: 100%;
+  padding: 14px;
+  border: none;
+  border-radius: 8px;
+  background: #119e94;
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.auth-submit-btn:hover {
+  background: #087f79;
+}
+
+.auth-submit-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* MESSAGES */
+
+.auth-error,
+.auth-success {
+  padding: 12px 14px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  font-size: 13px;
+}
+
+.auth-error {
+  background: #fff0f0;
+  color: #bd3e3e;
+  border: 1px solid #f5d0d0;
+}
+
+.auth-success {
+  background: #e9f8f0;
+  color: #188354;
+  border: 1px solid #c8ead8;
+}
+
+.verification-note {
+  padding: 15px;
+  margin-bottom: 22px;
+  background: #edf7fa;
+  border-left: 3px solid #169b9c;
+  border-radius: 6px;
+}
+
+.verification-note strong {
+  font-size: 13px;
+  color: #24516a;
+}
+
+.verification-note p {
+  margin: 6px 0 0;
+  color: #667f8c;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* FOOTER */
+
+.auth-switch {
+  text-align: center;
+  margin-top: 25px;
+  color: #7d8b95;
+  font-size: 13px;
+}
+
+.auth-switch a {
+  color: #119e94;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.auth-switch a:hover {
+  text-decoration: underline;
+}
+
+.auth-security-note {
+  text-align: center;
+  margin-top: 40px;
+  font-size: 11px;
+  color: #9aa7ae;
+}
+
+/* REGISTRATION */
+
+.register-page {
+  align-items: stretch;
+}
+
+.register-container {
+  max-width: 480px;
+}
+
+.register-page .auth-form-panel {
+  align-items: flex-start;
+}
+
+.register-container .auth-heading {
+  margin-bottom: 25px;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 900px) {
+  .auth-brand-panel {
+    width: 35%;
+    padding: 30px;
+  }
+
+  .auth-form-panel {
+    width: 65%;
+  }
+
+  .auth-brand-content h1 {
+    font-size: 32px;
+  }
+}
+
+@media (max-width: 650px) {
+  .auth-page {
+    flex-direction: column;
+  }
+
+  .auth-brand-panel {
+    width: 100%;
+    min-height: auto;
+    padding: 25px;
+    gap: 25px;
+  }
+
+  .auth-brand-content h1 {
+    font-size: 25px;
+    margin-bottom: 10px;
+  }
+
+  .auth-brand-content p {
+    font-size: 13px;
+    margin: 0;
+  }
+
+  .auth-brand-footer {
+    display: none;
+  }
+
+  .auth-form-panel {
+    width: 100%;
+    min-height: auto;
+    padding: 35px 20px;
+  }
+
+  .auth-heading h2 {
+    font-size: 24px;
+  }
+}

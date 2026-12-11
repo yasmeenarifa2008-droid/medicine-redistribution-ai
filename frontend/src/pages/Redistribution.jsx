@@ -1,0 +1,372 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  completeTransfer,
+  createRedistributionRequest,
+  getAvailableBatches,
+  getInventory,
+  getOrganizations,
+  getRedistributionRequests,
+  getTransfers,
+} from "../services/api";
+
+function Redistribution({ organization }) {
+  const [availableBatches, setAvailableBatches] = useState([]);
+  const [ownBatches, setOwnBatches] = useState([]);
+  const [organizations, setOrganizations] = useState([]);
+  const [requests, setRequests] = useState([]);
+  const [transfers, setTransfers] = useState([]);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [showForm, setShowForm] = useState(false);
+  const [formData, setFormData] = useState({ batch_id: "", quantity: "" });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const loadRedistribution = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [
+        availableResponse,
+        ownInventory,
+        organizationResponse,
+        requestResponse,
+        transferResponse,
+      ] = await Promise.all([
+        getAvailableBatches(),
+        getInventory(),
+        getOrganizations(),
+        getRedistributionRequests(),
+        getTransfers(),
+      ]);
+      setAvailableBatches(availableResponse.batches);
+      setOwnBatches(ownInventory);
+      setOrganizations(organizationResponse.organizations);
+      setRequests(requestResponse.requests);
+      setTransfers(transferResponse.transfers);
+    } catch (loadError) {
+      setError(loadError.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      getAvailableBatches(),
+      getInventory(),
+      getOrganizations(),
+      getRedistributionRequests(),
+      getTransfers(),
+    ])
+      .then(([
+        availableResponse,
+        ownInventory,
+        organizationResponse,
+        requestResponse,
+        transferResponse,
+      ]) => {
+        if (!active) return;
+        setAvailableBatches(availableResponse.batches);
+        setOwnBatches(ownInventory);
+        setOrganizations(organizationResponse.organizations);
+        setRequests(requestResponse.requests);
+        setTransfers(transferResponse.transfers);
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const batchById = useMemo(() => {
+    const map = new Map();
+    [...availableBatches, ...ownBatches].forEach((batch) => {
+      map.set(batch.id, batch);
+    });
+    return map;
+  }, [availableBatches, ownBatches]);
+
+  const organizationById = useMemo(
+    () => new Map(organizations.map((item) => [item.id, item])),
+    [organizations]
+  );
+
+  const filteredRequests = useMemo(
+    () =>
+      requests.filter((request) => {
+        const batch = batchById.get(request.batch_id);
+        const requestOrganization = organizationById.get(
+          request.requesting_organization_id
+        );
+        const terms = [
+          batch?.medicine_name,
+          batch?.batch_number,
+          requestOrganization?.name,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return (
+          terms.includes(search.toLowerCase()) &&
+          (statusFilter === "All" || request.status === statusFilter.toLowerCase())
+        );
+      }),
+    [requests, batchById, organizationById, search, statusFilter]
+  );
+
+  const updateForm = (event) => {
+    setFormData((previous) => ({
+      ...previous,
+      [event.target.name]: event.target.value,
+    }));
+  };
+
+  const submitRequest = async (event) => {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    setSaving(true);
+    try {
+      const response = await createRedistributionRequest({
+        batch_id: Number(formData.batch_id),
+        requested_quantity: Number(formData.quantity),
+      });
+      setNotice(response.message);
+      setFormData({ batch_id: "", quantity: "" });
+      setShowForm(false);
+      await loadRedistribution();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const markTransferComplete = async (transferId) => {
+    setError("");
+    setNotice("");
+    try {
+      const response = await completeTransfer(transferId);
+      setNotice(response.message);
+      await loadRedistribution();
+    } catch (requestError) {
+      setError(requestError.message);
+    }
+  };
+
+  const countStatus = (status) =>
+    requests.filter((request) => request.status === status).length;
+
+  return (
+    <div className="redistribution-page">
+      <div className="page-heading">
+        <div>
+          <h2>Redistribution Management</h2>
+          <p>Request eligible stock and track reviewer-approved transfers.</p>
+        </div>
+        <button
+          className="primary-btn"
+          onClick={() => {
+            setError("");
+            setNotice("");
+            setShowForm((open) => !open);
+          }}
+        >
+          {showForm ? "Close Form" : "+ Create Request"}
+        </button>
+      </div>
+
+      <div className="redistribution-notice">
+        <strong>Human verification required:</strong> Requests remain pending until an administrator reviews eligibility. Approval is not available in this browser; never enter an administrator key here.
+      </div>
+      {error && <div className="alert alert-danger" role="alert">{error}</div>}
+      {notice && <div className="alert alert-info" role="status">{notice}</div>}
+
+      <div className="redistribution-stats">
+        <div className="redistribution-stat">
+          <span>Total Requests</span>
+          <h3>{loading ? "—" : requests.length}</h3>
+        </div>
+        <div className="redistribution-stat">
+          <span>Pending</span>
+          <h3>{loading ? "—" : countStatus("pending")}</h3>
+        </div>
+        <div className="redistribution-stat">
+          <span>Approved</span>
+          <h3>{loading ? "—" : countStatus("approved")}</h3>
+        </div>
+        <div className="redistribution-stat">
+          <span>Completed</span>
+          <h3>{loading ? "—" : countStatus("completed")}</h3>
+        </div>
+      </div>
+
+      {showForm && (
+        <div className="redistribution-form-card">
+          <h3>Create Redistribution Request</h3>
+          <p>Request stock for {organization?.name || "your organization"}.</p>
+          <form onSubmit={submitRequest} className="redistribution-form">
+            <div className="form-field">
+              <label htmlFor="batch_id">Available medicine batch</label>
+              <select
+                id="batch_id"
+                name="batch_id"
+                value={formData.batch_id}
+                onChange={updateForm}
+                required
+              >
+                <option value="">Select an eligible batch</option>
+                {availableBatches.map((batch) => (
+                  <option key={batch.id} value={batch.id}>
+                    {batch.medicine_name} — {batch.batch_number} ({batch.quantity} units; expires {batch.expiry_date})
+                  </option>
+                ))}
+              </select>
+              {!availableBatches.length && !loading && (
+                <small>No active, verified organization batches are currently eligible.</small>
+              )}
+            </div>
+            <div className="form-field">
+              <label htmlFor="quantity">Requested quantity</label>
+              <input
+                id="quantity"
+                type="number"
+                name="quantity"
+                value={formData.quantity}
+                onChange={updateForm}
+                min="1"
+                max={availableBatches.find((batch) => batch.id === Number(formData.batch_id))?.quantity}
+                required
+              />
+            </div>
+            <button type="submit" className="primary-btn" disabled={saving || !availableBatches.length}>
+              {saving ? "Submitting..." : "Submit for Review"}
+            </button>
+          </form>
+        </div>
+      )}
+
+      <div className="redistribution-section">
+        <div className="section-heading">
+          <div>
+            <h3>Redistribution Requests</h3>
+            <p>Requests made by or against your organization.</p>
+          </div>
+        </div>
+        <div className="redistribution-filters">
+          <input
+            type="search"
+            placeholder="Search medicine, batch or organization..."
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="All">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="completed">Completed</option>
+          </select>
+        </div>
+        <div className="table-container">
+          <table className="redistribution-table">
+            <thead>
+              <tr>
+                <th>Medicine</th>
+                <th>Batch</th>
+                <th>Quantity</th>
+                <th>Requesting Organization</th>
+                <th>Date</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan="6" className="empty-table">Loading requests...</td></tr>
+              ) : filteredRequests.length ? (
+                filteredRequests.map((request) => {
+                  const batch = batchById.get(request.batch_id);
+                  const requester = organizationById.get(request.requesting_organization_id);
+                  return (
+                    <tr key={request.id}>
+                      <td>{batch?.medicine_name || `Batch #${request.batch_id}`}</td>
+                      <td>{batch?.batch_number || "—"}</td>
+                      <td>{request.requested_quantity}</td>
+                      <td>{requester?.name || `Organization #${request.requesting_organization_id}`}</td>
+                      <td>{request.created_at ? new Date(request.created_at).toLocaleDateString() : "—"}</td>
+                      <td>
+                        <span className={`request-status ${request.status}`}>
+                          {request.status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr><td colSpan="6" className="empty-table">No redistribution requests found.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="redistribution-section">
+        <div className="section-heading">
+          <div>
+            <h3>Transfers</h3>
+            <p>Only the receiving organization can mark an approved transfer complete.</p>
+          </div>
+        </div>
+        <div className="table-container">
+          <table className="redistribution-table">
+            <thead>
+              <tr>
+                <th>Transfer</th>
+                <th>Request</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {transfers.length ? transfers.map((transfer) => {
+                const request = requests.find((item) => item.id === transfer.request_id);
+                const mayComplete =
+                  transfer.status === "approved" &&
+                  request?.requesting_organization_id === organization?.id;
+                return (
+                  <tr key={transfer.id}>
+                    <td>#{transfer.id}</td>
+                    <td>#{transfer.request_id}</td>
+                    <td>{transfer.status}</td>
+                    <td>{transfer.created_at ? new Date(transfer.created_at).toLocaleDateString() : "—"}</td>
+                    <td>
+                      {mayComplete ? (
+                        <button className="btn btn-sm btn-success" onClick={() => markTransferComplete(transfer.id)}>
+                          Mark received
+                        </button>
+                      ) : "—"}
+                    </td>
+                  </tr>
+                );
+              }) : (
+                <tr><td colSpan="5" className="empty-table">No transfers found.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default Redistribution;

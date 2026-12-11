@@ -1,0 +1,75 @@
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from dotenv import load_dotenv
+
+from app.database import Base, engine
+from app.migrations import (
+    migrate_legacy_organizations,
+    migrate_organization_auth_columns,
+)
+
+# Import all database models before create_all
+from app.models.auth_session import AuthSession
+from app.models.medicine import MedicineBatch
+from app.models.organization import Organization
+from app.models.consumption import ConsumptionRecord
+from app.models.redistribution import (
+    RedistributionRequest,
+    Transfer
+)
+
+from app.routes.inventory import router as inventory_router
+from app.routes.consumption import router as consumption_router
+from app.routes.expiry import router as expiry_router
+from app.routes.organizations import router as organizations_router
+from app.routes.auth import admin_router, router as auth_router
+from app.routes.forecast import router as forecast_router
+from app.routes.redistribution import router as redistribution_router
+
+
+migrate_legacy_organizations(engine)
+migrate_organization_auth_columns(engine)
+Base.metadata.create_all(bind=engine)
+load_dotenv()
+
+
+app = FastAPI(
+    title="Medicine Redistribution AI",
+    description="AI-Powered Medicine Expiry Prediction and Smart Redistribution Management System",
+    version="1.0.0"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173"
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["Authorization", "Content-Type", "X-Admin-Key"]
+)
+
+
+@app.get("/")
+def home():
+    return {
+        "message": "Medicine Redistribution AI Backend is running!",
+        "status": "success"
+    }
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "healthy"}
+
+
+app.include_router(inventory_router)
+app.include_router(consumption_router)
+app.include_router(expiry_router)
+app.include_router(organizations_router)
+app.include_router(auth_router)
+app.include_router(admin_router)
+app.include_router(forecast_router)
+app.include_router(redistribution_router)
