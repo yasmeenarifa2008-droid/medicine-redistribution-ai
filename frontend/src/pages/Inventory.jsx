@@ -1,5 +1,5 @@
 
-import React, { useState } from "react";
+import { useState } from "react";
 
 function Inventory() {
   const [medicines, setMedicines] = useState([
@@ -9,6 +9,11 @@ function Inventory() {
       batch: "PCM101",
       category: "Tablet",
       quantity: 500,
+      available_quantity: 450,
+      reserved_quantity: 50,
+      safety_stock: 100,
+      predicted_demand: 600,
+      available_to_lend: 350,
       expiry: "2026-12-20",
     },
     {
@@ -17,6 +22,11 @@ function Inventory() {
       batch: "AMX202",
       category: "Capsule",
       quantity: 300,
+      available_quantity: 280,
+      reserved_quantity: 20,
+      safety_stock: 75,
+      predicted_demand: 320,
+      available_to_lend: 205,
       expiry: "2027-01-15",
     },
     {
@@ -25,6 +35,11 @@ function Inventory() {
       batch: "CTZ303",
       category: "Tablet",
       quantity: 200,
+      available_quantity: 180,
+      reserved_quantity: 20,
+      safety_stock: 50,
+      predicted_demand: 210,
+      available_to_lend: 130,
       expiry: "2026-12-18",
     },
   ]);
@@ -38,6 +53,11 @@ function Inventory() {
     batch: "",
     category: "",
     quantity: "",
+    available_quantity: "",
+    reserved_quantity: "",
+    safety_stock: "",
+    predicted_demand: "",
+    available_to_lend: "",
     expiry: "",
   };
 
@@ -67,6 +87,11 @@ function Inventory() {
     const medicineData = {
       ...form,
       quantity: Number(form.quantity),
+      available_quantity: Number(form.available_quantity),
+      reserved_quantity: Number(form.reserved_quantity),
+      safety_stock: Number(form.safety_stock),
+      predicted_demand: Number(form.predicted_demand),
+      available_to_lend: Number(form.available_to_lend),
     };
 
     if (editId !== null) {
@@ -95,6 +120,11 @@ function Inventory() {
       batch: medicine.batch,
       category: medicine.category,
       quantity: medicine.quantity,
+      available_quantity: medicine.available_quantity,
+      reserved_quantity: medicine.reserved_quantity,
+      safety_stock: medicine.safety_stock,
+      predicted_demand: medicine.predicted_demand,
+      available_to_lend: medicine.available_to_lend,
       expiry: medicine.expiry,
     });
 
@@ -213,6 +243,61 @@ function Inventory() {
 
               <input
                 className="form-control"
+                type="number"
+                name="available_quantity"
+                placeholder="Available Quantity"
+                min="0"
+                value={form.available_quantity}
+                onChange={handleChange}
+                required
+              />
+
+              <input
+                className="form-control"
+                type="number"
+                name="reserved_quantity"
+                placeholder="Reserved Quantity"
+                min="0"
+                value={form.reserved_quantity}
+                onChange={handleChange}
+                required
+              />
+
+              <input
+                className="form-control"
+                type="number"
+                name="safety_stock"
+                placeholder="Safety Stock"
+                min="0"
+                value={form.safety_stock}
+                onChange={handleChange}
+                required
+              />
+
+              <input
+                className="form-control"
+                type="number"
+                name="predicted_demand"
+                placeholder="Predicted Demand"
+                min="0"
+                value={form.predicted_demand}
+                onChange={handleChange}
+                required
+              />
+
+              <input
+                className="form-control"
+                type="number"
+                name="available_to_lend"
+                placeholder="Available to Lend"
+                min="0"
+                value={form.available_to_lend}
+                onChange={handleChange}
+                required
+              />
+
+              <input
+                className="form-control"
                 type="date"
                 name="expiry"
                 value={form.expiry}
@@ -263,6 +348,11 @@ function Inventory() {
                 <th>Batch Number</th>
                 <th>Category</th>
                 <th>Quantity</th>
+                <th>Available</th>
+                <th>Reserved</th>
+                <th>Safety Stock</th>
+                <th>Predicted Demand</th>
+                <th>Available to Lend</th>
                 <th>Expiry Date</th>
                 <th>Status</th>
                 <th>Actions</th>
@@ -280,6 +370,11 @@ function Inventory() {
                       <td>{medicine.batch}</td>
                       <td>{medicine.category}</td>
                       <td>{medicine.quantity}</td>
+                      <td>{medicine.available_quantity}</td>
+                      <td>{medicine.reserved_quantity}</td>
+                      <td>{medicine.safety_stock}</td>
+                      <td>{medicine.predicted_demand}</td>
+                      <td>{medicine.available_to_lend}</td>
                       <td>{medicine.expiry}</td>
                       <td>
                         <span
@@ -310,7 +405,7 @@ function Inventory() {
                 })
               ) : (
                 <tr>
-                  <td colSpan="7" className="text-center">
+                  <td colSpan="12" className="text-center">
                     No medicines found.
                   </td>
                 </tr>

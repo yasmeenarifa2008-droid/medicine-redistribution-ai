@@ -1,12 +1,12 @@
-import React from "react";
-
 function Sidebar({ activePage, setActivePage }) {
 
   const menuItems = [
     { name: "Dashboard", icon: "▦" },
     { name: "Inventory", icon: "▤" },
     { name: "Expiry Alerts", icon: "◷" },
+    { name: "AI Agent", icon: "✦" },
     { name: "Redistribution", icon: "⇄" },
+    { name: "Approvals", icon: "✓" },
     { name: "Reports", icon: "▥" }
   ];
 

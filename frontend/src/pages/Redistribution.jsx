@@ -1,370 +1,438 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  createBorrowingRequest,
+  getBorrowingAgreements,
+  getBorrowingRequests,
+  getResponseList,
+} from "../services/api";
 
-import { useMemo, useState } from "react";
+const emptyBorrowForm = {
+  medicine: "",
+  required_quantity: "",
+  preferred_organization: "",
+  proposed_return_date: "",
+  purpose: "",
+};
 
-const initialRequests = [
-  {
-    id: 1,
-    medicine: "Paracetamol",
-    batch: "PCM101",
-    quantity: 100,
-    organization: "City Care Hospital",
-    date: "2026-12-08",
-    status: "Pending",
-    verification: "Awaiting professional verification",
-  },
-  {
-    id: 2,
-    medicine: "Amoxicillin",
-    batch: "AMX202",
-    quantity: 50,
-    organization: "Helping Hands Foundation",
-    date: "2026-12-07",
-    status: "Approved",
-    verification: "Eligibility verified",
-  },
-  {
-    id: 3,
-    medicine: "Cetirizine",
-    batch: "CTZ303",
-    quantity: 30,
-    organization: "Community Health Centre",
-    date: "2026-12-05",
-    status: "Completed",
-    verification: "Eligibility verified",
-  },
-];
+const emptyLendForm = {
+  medicine_batch: "",
+  available_eligible_quantity: "",
+  expiry_date: "",
+  availability_status: "",
+};
 
-const organizations = [
-  {
-    name: "City Care Hospital",
-    type: "Hospital",
-    location: "Rajahmundry",
-    status: "Authorized",
-  },
-  {
-    name: "Helping Hands Foundation",
-    type: "NGO",
-    location: "Kakinada",
-    status: "Authorized",
-  },
-  {
-    name: "Community Health Centre",
-    type: "Health Centre",
-    location: "Vijayawada",
-    status: "Authorized",
-  },
-];
+function getText(item, keys, fallback = "Not available") {
+  for (const key of keys) {
+    if (item?.[key] !== undefined && item[key] !== null && item[key] !== "") {
+      return item[key];
+    }
+  }
+
+  return fallback;
+}
 
 function Redistribution() {
-  const [requests, setRequests] = useState(initialRequests);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
-  const [showForm, setShowForm] = useState(false);
+  const [requests, setRequests] = useState([]);
+  const [agreements, setAgreements] = useState([]);
+  const [initialPrefill] = useState(() => {
+    const storedPrefill = sessionStorage.getItem("agent_borrowing_prefill");
 
-  const [formData, setFormData] = useState({
-    medicine: "",
-    batch: "",
-    quantity: "",
-    organization: "",
+    if (!storedPrefill) {
+      return null;
+    }
+
+    try {
+      return JSON.parse(storedPrefill);
+    } catch {
+      return null;
+    } finally {
+      sessionStorage.removeItem("agent_borrowing_prefill");
+    }
   });
+  const [borrowForm, setBorrowForm] = useState(() =>
+    initialPrefill
+      ? { ...emptyBorrowForm, ...initialPrefill }
+      : emptyBorrowForm
+  );
+  const [lendForm, setLendForm] = useState(emptyLendForm);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState(
+    initialPrefill
+      ? "Agent recommendation loaded. Review it before submission."
+      : ""
+  );
 
-  const filteredRequests = useMemo(() => {
-    return requests.filter((request) => {
-      const matchesSearch =
-        request.medicine.toLowerCase().includes(search.toLowerCase()) ||
-        request.organization.toLowerCase().includes(search.toLowerCase()) ||
-        request.batch.toLowerCase().includes(search.toLowerCase());
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
 
-      const matchesStatus =
-        statusFilter === "All" || request.status === statusFilter;
+    try {
+      const [requestResponse, agreementResponse] = await Promise.all([
+        getBorrowingRequests(),
+        getBorrowingAgreements(),
+      ]);
 
-      return matchesSearch && matchesStatus;
-    });
-  }, [requests, search, statusFilter]);
+      setRequests(getResponseList(requestResponse, "requests", "items"));
+      setAgreements(
+        getResponseList(agreementResponse, "agreements", "items")
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const updateForm = (event) => {
+  useEffect(() => {
+    const timer = window.setTimeout(loadData, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadData]);
+
+  const updateBorrowForm = (event) => {
     const { name, value } = event.target;
-    setFormData((previous) => ({
-      ...previous,
-      [name]: value,
-    }));
+    setBorrowForm((previous) => ({ ...previous, [name]: value }));
   };
 
-  const createRequest = (event) => {
+  const updateLendForm = (event) => {
+    const { name, value } = event.target;
+    setLendForm((previous) => ({ ...previous, [name]: value }));
+  };
+
+  const submitBorrowRequest = async (event) => {
     event.preventDefault();
+    setError("");
+    setMessage("");
 
     if (
-      !formData.medicine.trim() ||
-      !formData.batch.trim() ||
-      !formData.quantity ||
-      Number(formData.quantity) <= 0 ||
-      !formData.organization
+      !borrowForm.medicine.trim() ||
+      Number(borrowForm.required_quantity) <= 0 ||
+      !borrowForm.preferred_organization.trim() ||
+      !borrowForm.proposed_return_date ||
+      !borrowForm.purpose.trim()
     ) {
-      alert("Please enter valid details in all fields.");
+      setError("Please complete all borrowing request fields.");
       return;
     }
 
-    const newRequest = {
-      id: Date.now(),
-      medicine: formData.medicine.trim(),
-      batch: formData.batch.trim(),
-      quantity: Number(formData.quantity),
-      organization: formData.organization,
-      date: new Date().toISOString().slice(0, 10),
-      status: "Pending",
-      verification: "Awaiting professional verification",
-    };
+    setSubmitting(true);
 
-    setRequests((previous) => [newRequest, ...previous]);
-    setFormData({
-      medicine: "",
-      batch: "",
-      quantity: "",
-      organization: "",
-    });
-    setShowForm(false);
-  };
+    try {
+      const response = await createBorrowingRequest({
+        ...borrowForm,
+        required_quantity: Number(borrowForm.required_quantity),
+      });
 
-  const updateStatus = (id, newStatus) => {
-    const selectedRequest = requests.find((request) => request.id === id);
-
-    if (
-      ["Approved", "Completed"].includes(newStatus) &&
-      selectedRequest?.verification !== "Eligibility verified"
-    ) {
-      alert("Professional verification is required before approval.");
-      return;
+      setMessage(response.message || "Borrowing request submitted.");
+      setBorrowForm(emptyBorrowForm);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
     }
-
-    setRequests((previous) =>
-      previous.map((request) =>
-        request.id === id
-          ? { ...request, status: newStatus }
-          : request
-      )
-    );
   };
 
   return (
     <div className="redistribution-page">
       <div className="page-heading">
         <div>
-          <h2>Redistribution Management</h2>
-          <p>Monitor requests and authorized organization connections.</p>
+          <h2>Medicine Borrowing & Lending</h2>
+          <p>Review AI recommendations and coordinate approved medicine transfers.</p>
         </div>
-
-        <button
-          className="primary-btn"
-          onClick={() => setShowForm(!showForm)}
-        >
-          {showForm ? "Close Form" : "+ Create Request"}
-        </button>
       </div>
 
       <div className="redistribution-notice">
-        <strong>Verification required:</strong> These sample records are for
-        frontend demonstration only. A request must not be treated as an
-        approved redistribution until an authorized professional verifies
-        the medicine's eligibility.
+        <strong>Human approval required:</strong> The AI agent prepares
+        recommendations only. Staff must review and submit borrowing requests.
       </div>
 
-      <div className="redistribution-stats">
-        <div className="redistribution-stat">
-          <span>Total Requests</span>
-          <h3>{requests.length}</h3>
-        </div>
-
-        <div className="redistribution-stat">
-          <span>Pending</span>
-          <h3>{requests.filter((item) => item.status === "Pending").length}</h3>
-        </div>
-
-        <div className="redistribution-stat">
-          <span>Approved</span>
-          <h3>{requests.filter((item) => item.status === "Approved").length}</h3>
-        </div>
-
-        <div className="redistribution-stat">
-          <span>Completed</span>
-          <h3>{requests.filter((item) => item.status === "Completed").length}</h3>
-        </div>
-      </div>
-
-      {showForm && (
-        <div className="redistribution-form-card">
-          <h3>Create Redistribution Request</h3>
-          <p>New requests remain pending until professional verification.</p>
-
-          <form onSubmit={createRequest} className="redistribution-form">
-            <div className="form-field">
-              <label>Medicine Name</label>
-              <input
-                type="text"
-                name="medicine"
-                value={formData.medicine}
-                onChange={updateForm}
-                placeholder="Enter medicine name"
-                required
-              />
-            </div>
-
-            <div className="form-field">
-              <label>Batch Number</label>
-              <input
-                type="text"
-                name="batch"
-                value={formData.batch}
-                onChange={updateForm}
-                placeholder="Enter batch number"
-                required
-              />
-            </div>
-
-            <div className="form-field">
-              <label>Requested Quantity</label>
-              <input
-                type="number"
-                name="quantity"
-                value={formData.quantity}
-                onChange={updateForm}
-                placeholder="Enter quantity"
-                min="1"
-                required
-              />
-            </div>
-
-            <div className="form-field">
-              <label>Receiving Organization</label>
-              <select
-                name="organization"
-                value={formData.organization}
-                onChange={updateForm}
-                required
-              >
-                <option value="">Select organization</option>
-                {organizations.map((org) => (
-                  <option key={org.name} value={org.name}>
-                    {org.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <button type="submit" className="primary-btn">
-              Submit Request
-            </button>
-          </form>
+      {error && (
+        <div className="page-alert error" role="alert">
+          {error}
         </div>
       )}
 
-      <div className="redistribution-section">
+      {message && (
+        <div className="page-alert success" role="status">
+          {message}
+        </div>
+      )}
+
+      <div className="redistribution-stats">
+        <div className="redistribution-stat">
+          <span>My Requests</span>
+          <h3>{requests.length}</h3>
+        </div>
+        <div className="redistribution-stat">
+          <span>Pending</span>
+          <h3>
+            {
+              requests.filter(
+                (request) =>
+                  getText(request, ["status"], "").toLowerCase() === "pending"
+              ).length
+            }
+          </h3>
+        </div>
+        <div className="redistribution-stat">
+          <span>Active Agreements</span>
+          <h3>{agreements.length}</h3>
+        </div>
+      </div>
+
+      <section className="redistribution-section">
         <div className="section-heading">
           <div>
-            <h3>Redistribution Requests</h3>
-            <p>Search and track request progress.</p>
+            <h3>Borrow Medicine</h3>
+            <p>Create a borrowing request after reviewing the agent recommendation.</p>
           </div>
         </div>
 
-        <div className="redistribution-filters">
-          <input
-            type="text"
-            placeholder="Search medicine, batch or organization..."
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+        <form onSubmit={submitBorrowRequest} className="redistribution-form">
+          <div className="form-field">
+            <label htmlFor="borrow-medicine">Medicine</label>
+            <input
+              id="borrow-medicine"
+              name="medicine"
+              value={borrowForm.medicine}
+              onChange={updateBorrowForm}
+              required
+            />
+          </div>
 
-          <select
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-          >
-            <option value="All">All Statuses</option>
-            <option value="Pending">Pending</option>
-            <option value="Approved">Approved</option>
-            <option value="Rejected">Rejected</option>
-            <option value="Completed">Completed</option>
-          </select>
+          <div className="form-field">
+            <label htmlFor="required-quantity">Required quantity</label>
+            <input
+              id="required-quantity"
+              name="required_quantity"
+              type="number"
+              min="1"
+              value={borrowForm.required_quantity}
+              onChange={updateBorrowForm}
+              required
+            />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="preferred-organization">Preferred organization</label>
+            <input
+              id="preferred-organization"
+              name="preferred_organization"
+              value={borrowForm.preferred_organization}
+              onChange={updateBorrowForm}
+              required
+            />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="return-date">Proposed return date</label>
+            <input
+              id="return-date"
+              name="proposed_return_date"
+              type="date"
+              value={borrowForm.proposed_return_date}
+              onChange={updateBorrowForm}
+              required
+            />
+          </div>
+
+          <div className="form-field full-width">
+            <label htmlFor="borrow-purpose">Purpose</label>
+            <textarea
+              id="borrow-purpose"
+              name="purpose"
+              rows="3"
+              value={borrowForm.purpose}
+              onChange={updateBorrowForm}
+              required
+            />
+          </div>
+
+          <button type="submit" className="primary-btn" disabled={submitting}>
+            {submitting ? "Submitting..." : "Submit Borrowing Request"}
+          </button>
+        </form>
+      </section>
+
+      <section className="redistribution-section">
+        <div className="section-heading">
+          <div>
+            <h3>Lend Medicine</h3>
+            <p>Record eligible stock details. Lending submission requires a backend endpoint.</p>
+          </div>
         </div>
 
-        <div className="table-container">
-          <table className="redistribution-table">
-            <thead>
-              <tr>
-                <th>Medicine</th>
-                <th>Batch</th>
-                <th>Quantity</th>
-                <th>Receiving Organization</th>
-                <th>Request Date</th>
-                <th>Verification</th>
-                <th>Status</th>
-                <th>Update Status</th>
-              </tr>
-            </thead>
+        <form className="redistribution-form">
+          <div className="form-field">
+            <label htmlFor="medicine-batch">Medicine batch</label>
+            <input
+              id="medicine-batch"
+              name="medicine_batch"
+              value={lendForm.medicine_batch}
+              onChange={updateLendForm}
+            />
+          </div>
 
-            <tbody>
-              {filteredRequests.length > 0 ? (
-                filteredRequests.map((request) => (
-                  <tr key={request.id}>
-                    <td>{request.medicine}</td>
-                    <td>{request.batch}</td>
-                    <td>{request.quantity}</td>
-                    <td>{request.organization}</td>
-                    <td>{request.date}</td>
-                    <td>{request.verification}</td>
+          <div className="form-field">
+            <label htmlFor="eligible-quantity">Available eligible quantity</label>
+            <input
+              id="eligible-quantity"
+              name="available_eligible_quantity"
+              type="number"
+              min="0"
+              value={lendForm.available_eligible_quantity}
+              onChange={updateLendForm}
+            />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="lend-expiry">Expiry date</label>
+            <input
+              id="lend-expiry"
+              name="expiry_date"
+              type="date"
+              value={lendForm.expiry_date}
+              onChange={updateLendForm}
+            />
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="availability-status">Availability status</label>
+            <select
+              id="availability-status"
+              name="availability_status"
+              value={lendForm.availability_status}
+              onChange={updateLendForm}
+            >
+              <option value="">Select status</option>
+              <option value="Available">Available</option>
+              <option value="Reserved">Reserved</option>
+              <option value="Unavailable">Unavailable</option>
+            </select>
+          </div>
+
+          <button type="button" className="primary-btn" disabled>
+            Lending endpoint unavailable
+          </button>
+        </form>
+      </section>
+
+      <section className="redistribution-section">
+        <div className="section-heading">
+          <div>
+            <h3>My Requests</h3>
+            <p>Live borrowing requests returned by the backend.</p>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="page-loading">Loading borrowing requests...</div>
+        ) : requests.length === 0 ? (
+          <div className="empty-state">No borrowing requests found.</div>
+        ) : (
+          <div className="table-container">
+            <table className="redistribution-table">
+              <thead>
+                <tr>
+                  <th>Medicine</th>
+                  <th>Quantity</th>
+                  <th>Preferred organization</th>
+                  <th>Return date</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {requests.map((request, index) => (
+                  <tr key={request.id || request.request_id || index}>
+                    <td>{getText(request, ["medicine", "medicine_name"])}</td>
+                    <td>{getText(request, ["required_quantity", "quantity"])}</td>
                     <td>
-                      <span
-                        className={`request-status ${request.status.toLowerCase()}`}
-                      >
-                        {request.status}
+                      {getText(request, [
+                        "preferred_organization",
+                        "lending_organization",
+                      ])}
+                    </td>
+                    <td>
+                      {getText(request, [
+                        "proposed_return_date",
+                        "return_date",
+                      ])}
+                    </td>
+                    <td>
+                      <span className="request-status">
+                        {getText(request, ["status"], "Unknown")}
                       </span>
                     </td>
-                    <td>
-                      <select
-                        value={request.status}
-                        onChange={(event) =>
-                          updateStatus(request.id, event.target.value)
-                        }
-                        aria-label={`Update status for ${request.medicine}`}
-                      >
-                        <option value="Pending">Pending</option>
-                        <option value="Approved">Approved</option>
-                        <option value="Rejected">Rejected</option>
-                        <option value="Completed">Completed</option>
-                      </select>
-                    </td>
                   </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan="8" className="empty-table">
-                    No redistribution requests found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
-      <div className="redistribution-section">
+      <section className="redistribution-section">
         <div className="section-heading">
           <div>
-            <h3>Authorized Organization Directory</h3>
-            <p>Sample organizations for frontend demonstration.</p>
+            <h3>My Agreements</h3>
+            <p>Approved borrowing agreements and return tracking.</p>
           </div>
         </div>
 
-        <div className="organization-grid">
-          {organizations.map((org) => (
-            <div className="organization-card" key={org.name}>
-              <div className="organization-icon">🏥</div>
-              <h4>{org.name}</h4>
-              <p>{org.type}</p>
-              <p>Location: {org.location}</p>
-              <span className="organization-authorized">{org.status}</span>
-            </div>
-          ))}
-        </div>
-      </div>
+        {loading ? (
+          <div className="page-loading">Loading agreements...</div>
+        ) : agreements.length === 0 ? (
+          <div className="empty-state">No borrowing agreements found.</div>
+        ) : (
+          <div className="table-container">
+            <table className="redistribution-table">
+              <thead>
+                <tr>
+                  <th>Medicine</th>
+                  <th>Quantity</th>
+                  <th>Lending organization</th>
+                  <th>Return date</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {agreements.map((agreement, index) => (
+                  <tr key={agreement.id || agreement.agreement_id || index}>
+                    <td>
+                      {getText(agreement, ["medicine", "medicine_name"])}
+                    </td>
+                    <td>
+                      {getText(agreement, [
+                        "quantity",
+                        "agreed_quantity",
+                      ])}
+                    </td>
+                    <td>
+                      {getText(agreement, [
+                        "lending_organization",
+                        "lender",
+                      ])}
+                    </td>
+                    <td>
+                      {getText(agreement, [
+                        "return_date",
+                        "agreed_return_date",
+                      ])}
+                    </td>
+                    <td>
+                      <span className="request-status">
+                        {getText(agreement, ["status"], "Unknown")}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

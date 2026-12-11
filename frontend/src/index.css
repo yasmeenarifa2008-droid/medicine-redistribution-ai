@@ -512,6 +512,11 @@ body {
   color: #c74444;
 }
 
+.status-badge.recalled {
+  background: #f3e8ff;
+  color: #7e22ce;
+}
+
 @media (max-width: 1000px) {
   .stats-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -534,6 +539,242 @@ body {
 
   .stat-card {
     padding: 17px;
+  }
+}
+
+/* AI AGENT, APPROVALS, AND LIVE PAGE STATES */
+
+.page-alert {
+  padding: 13px 15px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+.page-alert.error {
+  background: #fff0f0;
+  color: #b42318;
+  border: 1px solid #f4cccc;
+}
+
+.page-alert.success {
+  background: #e9f8f0;
+  color: #137a4d;
+  border: 1px solid #bee6d2;
+}
+
+.page-loading,
+.empty-state {
+  background: white;
+  border: 1px solid #e5eaf1;
+  border-radius: 12px;
+  padding: 28px;
+  text-align: center;
+  color: #718096;
+}
+
+.secondary-btn {
+  background: #e9f8f6;
+  color: #087f79;
+  border: 1px solid #b9e5df;
+  padding: 10px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.secondary-btn:hover {
+  background: #d9f1ed;
+}
+
+.primary-btn:disabled,
+.secondary-btn:disabled,
+.approve-btn:disabled,
+.reject-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.agent-page,
+.approvals-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.agent-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.agent-status-card {
+  background: white;
+  border: 1px solid #e5eaf1;
+  border-radius: 12px;
+  padding: 18px;
+  min-width: 280px;
+  flex: 1;
+}
+
+.agent-status-card span,
+.agent-status-card strong,
+.agent-status-card p {
+  display: block;
+}
+
+.agent-status-card span {
+  color: #718096;
+  font-size: 13px;
+}
+
+.agent-status-card strong {
+  color: #087f79;
+  font-size: 20px;
+  margin: 8px 0;
+}
+
+.agent-status-card p {
+  color: #718096;
+  font-size: 13px;
+  margin: 0;
+}
+
+.agent-section {
+  background: white;
+  border: 1px solid #e5eaf1;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.agent-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.agent-card {
+  border: 1px solid #e5eaf1;
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.agent-card strong {
+  color: #263449;
+}
+
+.agent-card p {
+  color: #718096;
+  font-size: 13px;
+  margin: 8px 0;
+}
+
+.activity-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 18px;
+}
+
+.activity-item {
+  border-bottom: 1px solid #edf0f5;
+  padding: 13px 0;
+}
+
+.activity-item:last-child {
+  border-bottom: none;
+}
+
+.activity-item strong,
+.activity-item small {
+  display: block;
+}
+
+.activity-item p {
+  color: #718096;
+  font-size: 13px;
+  margin: 5px 0;
+}
+
+.activity-item small {
+  color: #82909f;
+  font-size: 11px;
+}
+
+.approval-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.approve-btn,
+.reject-btn {
+  border: none;
+  border-radius: 7px;
+  padding: 8px 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.approve-btn {
+  background: #dcfce7;
+  color: #16713a;
+}
+
+.reject-btn {
+  background: #fee2e2;
+  color: #b42318;
+}
+
+.muted-text {
+  color: #718096;
+  font-size: 12px;
+}
+
+.form-field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #d7dee8;
+  border-radius: 7px;
+  background: white;
+  color: #263449;
+  outline: none;
+  resize: vertical;
+}
+
+.form-field textarea:focus {
+  border-color: #2563eb;
+}
+
+.form-field.full-width {
+  grid-column: 1 / -1;
+}
+
+.report-stats {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.expiry-summary {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+
+@media (max-width: 900px) {
+  .agent-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .agent-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .agent-actions {
+    flex-direction: column;
+  }
+
+  .agent-status-card {
+    min-width: 0;
   }
 }
 
@@ -679,7 +920,7 @@ body {
 
 .expiry-summary {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 16px;
   margin: 24px 0;
 }
@@ -1113,7 +1354,7 @@ body {
 
 .report-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 16px;
 }
 

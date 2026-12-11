@@ -1,5 +1,5 @@
 
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   BrowserRouter,
   Routes,
@@ -16,6 +16,8 @@ import Inventory from "./pages/Inventory";
 import ExpiryAlerts from "./pages/ExpiryAlerts";
 import Redistribution from "./pages/Redistribution";
 import Reports from "./pages/Reports";
+import Agent from "./pages/Agent";
+import Approvals from "./pages/Approvals";
 
 import "./auth.css";
 
@@ -47,6 +49,10 @@ function MainLayout() {
             <ExpiryAlerts />
           ) : activePage === "Redistribution" ? (
             <Redistribution />
+          ) : activePage === "AI Agent" ? (
+            <Agent />
+          ) : activePage === "Approvals" ? (
+            <Approvals />
           ) : activePage === "Reports" ? (
             <Reports />
           ) : (
