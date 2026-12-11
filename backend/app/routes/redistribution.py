@@ -65,15 +65,6 @@ def create_request(
             detail="A request can only be made for the signed-in organization"
         )
 
-    if not recipient.is_verified:
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                "Administrator verification is required before requesting "
-                "redistribution"
-            )
-        )
-
     batch = db.query(MedicineBatch).filter(
         MedicineBatch.id == request.batch_id
     ).first()

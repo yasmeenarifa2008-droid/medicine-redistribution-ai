@@ -175,7 +175,6 @@ function Redistribution({ organization }) {
         </div>
         <button
           className="primary-btn"
-          disabled={!organization?.is_verified}
           onClick={() => {
             setError("");
             setNotice("");
@@ -189,9 +188,9 @@ function Redistribution({ organization }) {
       <div className="redistribution-notice">
         {!organization?.is_verified ? (
           <>
-            <strong>Organization verification required:</strong> You can
-            sign in and manage your organization now. An administrator must
-            verify it before you can request or provide redistribution stock.
+            <strong>Organization verification pending:</strong> You can
+            submit requests for review now. An administrator must verify
+            your organization before a transfer can be approved.
           </>
         ) : (
           <>

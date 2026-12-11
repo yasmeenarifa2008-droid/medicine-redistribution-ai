@@ -115,27 +115,30 @@ class RedistributionWorkflowTests(unittest.TestCase):
         transfer = self.session.query(Transfer).one()
         self.assertEqual(transfer.status, "completed")
 
-    def test_unverified_recipient_cannot_request_or_receive_stock(self):
+    def test_unverified_recipient_can_request_but_cannot_receive_stock(self):
         self.recipient.is_verified = False
         self.session.commit()
         batch = self.session.query(MedicineBatch).one()
 
-        with self.assertRaises(HTTPException) as request_error:
-            create_request(
-                RedistributionRequestCreate(
-                    batch_id=batch.id,
-                    requested_quantity=1
-                ),
-                self.session,
-                self.recipient
-            )
-        self.assertEqual(request_error.exception.status_code, 403)
+        created = create_request(
+            RedistributionRequestCreate(
+                batch_id=batch.id,
+                requested_quantity=1
+            ),
+            self.session,
+            self.recipient
+        )
+        self.assertEqual(created["status"], "pending")
+        self.assertEqual(batch.quantity, 20)
 
         with self.assertRaises(HTTPException) as approval_error:
-            approve_request(self.request.id, self.session, None)
+            approve_request(created["request_id"], self.session, None)
         self.assertEqual(approval_error.exception.status_code, 400)
         self.assertEqual(batch.quantity, 20)
-        self.assertEqual(self.request.status, "pending")
+        saved_request = self.session.query(RedistributionRequest).filter_by(
+            id=created["request_id"]
+        ).one()
+        self.assertEqual(saved_request.status, "pending")
         self.assertEqual(self.session.query(Transfer).count(), 0)
 
 

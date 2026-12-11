@@ -31,7 +31,8 @@ used only for reviewer actions in the prototype; do not commit `backend/.env`.
 
 New organization registrations can sign in immediately and manage their own
 data. They remain unverified until reviewed, so they cannot appear as verified
-partners or participate in redistribution. In Swagger, use
+partners or receive redistribution stock. They may submit requests, but an
+administrator must verify the organization before approving a transfer. In Swagger, use
 `GET /api/admin/organizations/pending` with the `X-Admin-Key` header to review
 registrations, then use `POST /api/admin/organizations/{id}/verify` or
 `/reject`. Organization API access uses expiring bearer sessions. This demo
