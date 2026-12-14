@@ -162,6 +162,7 @@ def identify_surplus(
             "batch_id": batch.id,
             "medicine_name": batch.medicine_name,
             "available_quantity": batch.quantity,
+            "historical_records": len(records),
             "predicted_demand": forecast["predicted_demand"],
             "estimated_surplus": estimated_surplus,
             "days_remaining": days_remaining,

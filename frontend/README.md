@@ -1,4 +1,4 @@
-# Medicine Redistribution AI Frontend
+# MedConnect Frontend
 
 The React/Vite frontend connects to the FastAPI backend. Follow the repository
 root [setup guide](../README.md) to configure and run both applications.

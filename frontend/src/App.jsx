@@ -18,6 +18,7 @@ import ExpiryAlerts from "./pages/ExpiryAlerts";
 import Organizations from "./pages/Organizations";
 import Redistribution from "./pages/Redistribution";
 import Reports from "./pages/Reports";
+import AIAssistant from "./pages/AIAssistant";
 import { getCurrentOrganization, logoutOrganization } from "./services/api";
 
 import "./auth.css";
@@ -95,6 +96,7 @@ function MainLayout() {
     "Expiry Alerts": <ExpiryAlerts />,
     "Demand Forecasting": <Forecast organization={organization} />,
     Redistribution: <Redistribution organization={organization} />,
+    "AI Insights": <AIAssistant organization={organization} />,
     Reports: <Reports />,
   };
 

@@ -5,8 +5,8 @@ function Navbar({ organization, onLogout }) {
     <nav className="top-navbar">
 
       <div className="navbar-title">
-        <h5>Medicine Redistribution AI</h5>
-        <p>Smart Healthcare Inventory Platform</p>
+        <h5>MedConnect</h5>
+        <p>Medicine coordination platform</p>
       </div>
 
       <div className="navbar-right">

@@ -1,5 +1,5 @@
 
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, ForeignKey, text
 from sqlalchemy.sql import func
 from app.database import Base
 
@@ -12,8 +12,10 @@ class RedistributionRequest(Base):
     batch_id = Column(
         Integer,
         ForeignKey("medicine_batches.id"),
-        nullable=False
+        nullable=True
     )
+
+    medicine_name = Column(String(150), nullable=True)
 
     requesting_organization_id = Column(
         Integer,
@@ -24,6 +26,13 @@ class RedistributionRequest(Base):
     requested_quantity = Column(Integer, nullable=False)
 
     status = Column(String(30), default="pending")
+
+    stock_reserved = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("0")
+    )
 
     created_at = Column(DateTime, server_default=func.now())
 

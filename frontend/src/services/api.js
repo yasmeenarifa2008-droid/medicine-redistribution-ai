@@ -147,10 +147,27 @@ export function getRedistributionRequests() {
   return apiRequest("/api/redistribution/requests");
 }
 
+export function getOpenRedistributionRequests() {
+  return apiRequest("/api/redistribution/requests/open");
+}
+
 export function createRedistributionRequest(request) {
   return apiRequest("/api/redistribution/requests", {
     method: "POST",
     body: JSON.stringify(request),
+  });
+}
+
+export function matchRedistributionRequest(requestId, batchId) {
+  return apiRequest(`/api/redistribution/requests/${requestId}/match`, {
+    method: "POST",
+    body: JSON.stringify({ batch_id: batchId }),
+  });
+}
+
+export function cancelRedistributionRequest(requestId) {
+  return apiRequest(`/api/redistribution/requests/${requestId}/cancel`, {
+    method: "POST",
   });
 }
 

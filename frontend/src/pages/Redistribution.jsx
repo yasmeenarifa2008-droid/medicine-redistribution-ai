@@ -1,28 +1,55 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   completeTransfer,
+  cancelRedistributionRequest,
   createRedistributionRequest,
   getAvailableBatches,
   getInventory,
+  getOpenRedistributionRequests,
   getOrganizations,
   getRedistributionRequests,
   getTransfers,
+  matchRedistributionRequest,
   submitRedistributionOffer,
 } from "../services/api";
+
+function normalizeMedicineName(name) {
+  return String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function getRemainingOfferedQuantity(batch) {
+  const reserved = Number(batch.reserved_quantity || 0);
+  return Math.max(
+    0,
+    Math.min(
+      Number(batch.quantity) - reserved,
+      Number(batch.offered_quantity || 0) - reserved
+    )
+  );
+}
 
 function Redistribution({ organization }) {
   const [availableBatches, setAvailableBatches] = useState([]);
   const [ownBatches, setOwnBatches] = useState([]);
   const [organizations, setOrganizations] = useState([]);
+  const [openRequests, setOpenRequests] = useState([]);
   const [requests, setRequests] = useState([]);
   const [transfers, setTransfers] = useState([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({ batch_id: "", quantity: "" });
+  const [requestMode, setRequestMode] = useState("open");
+  const [formData, setFormData] = useState({
+    batch_id: "",
+    medicine_name: "",
+    quantity: "",
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [offeringBatchId, setOfferingBatchId] = useState(null);
+  const [matchingRequestId, setMatchingRequestId] = useState(null);
+  const [cancellingRequestId, setCancellingRequestId] = useState(null);
+  const [matchBatchByRequest, setMatchBatchByRequest] = useState({});
   const [offerQuantities, setOfferQuantities] = useState({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -35,18 +62,21 @@ function Redistribution({ organization }) {
         availableResponse,
         ownInventory,
         organizationResponse,
+        openRequestResponse,
         requestResponse,
         transferResponse,
       ] = await Promise.all([
         getAvailableBatches(),
         getInventory(),
         getOrganizations(),
+        getOpenRedistributionRequests(),
         getRedistributionRequests(),
         getTransfers(),
       ]);
       setAvailableBatches(availableResponse.batches);
       setOwnBatches(ownInventory);
       setOrganizations(organizationResponse.organizations);
+      setOpenRequests(openRequestResponse.requests);
       setRequests(requestResponse.requests);
       setTransfers(transferResponse.transfers);
     } catch (loadError) {
@@ -62,6 +92,7 @@ function Redistribution({ organization }) {
       getAvailableBatches(),
       getInventory(),
       getOrganizations(),
+      getOpenRedistributionRequests(),
       getRedistributionRequests(),
       getTransfers(),
     ])
@@ -69,6 +100,7 @@ function Redistribution({ organization }) {
         availableResponse,
         ownInventory,
         organizationResponse,
+        openRequestResponse,
         requestResponse,
         transferResponse,
       ]) => {
@@ -76,6 +108,7 @@ function Redistribution({ organization }) {
         setAvailableBatches(availableResponse.batches);
         setOwnBatches(ownInventory);
         setOrganizations(organizationResponse.organizations);
+        setOpenRequests(openRequestResponse.requests);
         setRequests(requestResponse.requests);
         setTransfers(transferResponse.transfers);
       })
@@ -103,6 +136,9 @@ function Redistribution({ organization }) {
     [organizations]
   );
 
+  const usesBatchRequest =
+    requestMode === "batch" && availableBatches.length > 0;
+
   const filteredRequests = useMemo(
     () =>
       requests.filter((request) => {
@@ -111,9 +147,10 @@ function Redistribution({ organization }) {
           request.requesting_organization_id
         );
         const terms = [
+          request.medicine_name,
           batch?.medicine_name,
           batch?.batch_number,
-          requestOrganization?.name,
+          requestOrganization?.name || request.requesting_organization_name,
         ]
           .filter(Boolean)
           .join(" ")
@@ -139,12 +176,15 @@ function Redistribution({ organization }) {
     setNotice("");
     setSaving(true);
     try {
-      const response = await createRedistributionRequest({
-        batch_id: Number(formData.batch_id),
+      const request = {
         requested_quantity: Number(formData.quantity),
-      });
+        ...(usesBatchRequest
+          ? { batch_id: Number(formData.batch_id) }
+          : { medicine_name: formData.medicine_name.trim() }),
+      };
+      const response = await createRedistributionRequest(request);
       setNotice(response.message);
-      setFormData({ batch_id: "", quantity: "" });
+      setFormData({ batch_id: "", medicine_name: "", quantity: "" });
       setShowForm(false);
       await loadRedistribution();
     } catch (requestError) {
@@ -163,6 +203,42 @@ function Redistribution({ organization }) {
       await loadRedistribution();
     } catch (requestError) {
       setError(requestError.message);
+    }
+  };
+
+  const matchOpenRequest = async (requestId) => {
+    const batchId = Number(matchBatchByRequest[requestId]);
+    if (!Number.isInteger(batchId) || batchId <= 0) {
+      setError("Select one of your approved batches to match this request.");
+      return;
+    }
+
+    setError("");
+    setNotice("");
+    setMatchingRequestId(requestId);
+    try {
+      const response = await matchRedistributionRequest(requestId, batchId);
+      setNotice(response.message);
+      await loadRedistribution();
+    } catch (matchError) {
+      setError(matchError.message);
+    } finally {
+      setMatchingRequestId(null);
+    }
+  };
+
+  const cancelRequest = async (requestId) => {
+    setError("");
+    setNotice("");
+    setCancellingRequestId(requestId);
+    try {
+      const response = await cancelRedistributionRequest(requestId);
+      setNotice(response.message);
+      await loadRedistribution();
+    } catch (cancelError) {
+      setError(cancelError.message);
+    } finally {
+      setCancellingRequestId(null);
     }
   };
 
@@ -216,15 +292,15 @@ function Redistribution({ organization }) {
         {!organization?.is_verified ? (
           <>
             <strong>Organization verification pending:</strong> You can
-            submit requests for review now. An administrator must verify
+            submit requests now. Verified partners can see open needs after
+            your organization is verified, and an administrator must verify
             your organization before a transfer can be approved.
           </>
         ) : (
           <>
-            <strong>Human verification required:</strong> Requests remain
-            pending until an administrator reviews eligibility. Approval is
-            not available in this browser; never enter an administrator key
-            here.
+            <strong>Human verification required:</strong> Open needs can be
+            matched to eligible partner offers. An administrator must still
+            review matched requests; approval is not available in this browser.
           </>
         )}
       </div>
@@ -268,7 +344,8 @@ function Redistribution({ organization }) {
                 <th>Medicine</th>
                 <th>Batch</th>
                 <th>In stock</th>
-                <th>Offer surplus</th>
+                <th>Remaining offer</th>
+                <th>Reserved</th>
                 <th>Expiry</th>
                 <th>Offer status</th>
                 <th>Action</th>
@@ -276,7 +353,7 @@ function Redistribution({ organization }) {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="7" className="empty-table">Loading inventory...</td></tr>
+                <tr><td colSpan="8" className="empty-table">Loading inventory...</td></tr>
               ) : ownBatches.length ? (
                 ownBatches.map((batch) => {
                   const eligible =
@@ -284,6 +361,8 @@ function Redistribution({ organization }) {
                     batch.expiry_date >= new Date().toISOString().slice(0, 10);
                   const hasOfferedSurplus =
                     Number(batch.offered_quantity) > 0;
+                  const remainingOffer =
+                    getRemainingOfferedQuantity(batch);
                   const canOffer =
                     eligible &&
                     (
@@ -296,7 +375,12 @@ function Redistribution({ organization }) {
                   const alreadyListed =
                     batch.batch_status === "available" &&
                     hasOfferedSurplus &&
+                    remainingOffer > 0 &&
                     organization?.is_verified;
+                  const offerFullyReserved =
+                    batch.batch_status === "available" &&
+                    hasOfferedSurplus &&
+                    remainingOffer === 0;
                   const awaitingOrganizationVerification =
                     batch.batch_status === "available" &&
                     hasOfferedSurplus &&
@@ -308,14 +392,17 @@ function Redistribution({ organization }) {
                       <td>{batch.batch_number}</td>
                       <td>{batch.quantity}</td>
                       <td>
-                        {hasOfferedSurplus ? batch.offered_quantity : "—"}
+                        {hasOfferedSurplus ? remainingOffer : "—"}
                       </td>
+                      <td>{batch.reserved_quantity || 0}</td>
                       <td>{batch.expiry_date}</td>
                       <td>
                         {batch.batch_status === "pending_review"
                           ? "Pending review"
                           : alreadyListed
-                            ? `Available to partners (${batch.offered_quantity})`
+                            ? `Available to partners (${remainingOffer})`
+                            : offerFullyReserved
+                              ? "All offered stock is reserved"
                             : awaitingOrganizationVerification
                               ? `Organization verification required (${batch.offered_quantity} offered)`
                             : batch.batch_status === "offer_rejected"
@@ -333,7 +420,7 @@ function Redistribution({ organization }) {
                               className="form-control form-control-sm"
                               type="number"
                               min="1"
-                              max={batch.quantity}
+                              max={batch.quantity - (batch.reserved_quantity || 0)}
                               step="1"
                               aria-label={`Surplus quantity for ${batch.medicine_name} batch ${batch.batch_number}`}
                               value={offerQuantities[batch.id] || ""}
@@ -367,7 +454,7 @@ function Redistribution({ organization }) {
                 })
               ) : (
                 <tr>
-                  <td colSpan="7" className="empty-table">
+                  <td colSpan="8" className="empty-table">
                     Add a medicine batch in Inventory before offering stock.
                   </td>
                 </tr>
@@ -387,41 +474,100 @@ function Redistribution({ organization }) {
         <div className="redistribution-form-card">
           <h3>Create Redistribution Request</h3>
           <p>
-            Request stock from another verified organization for{" "}
-            {organization?.name || "your organization"}.
+            Request medicine for {organization?.name || "your organization"}.
+            If no partner offer is listed, submit an open request for verified
+            organizations to review.
           </p>
           <form onSubmit={submitRequest} className="redistribution-form">
+            {availableBatches.length > 0 && (
+              <fieldset className="request-mode-field">
+                <legend>Request type</legend>
+                <label>
+                  <input
+                    type="radio"
+                    name="request_mode"
+                    value="open"
+                    checked={requestMode === "open"}
+                    onChange={() => {
+                      setRequestMode("open");
+                      setFormData((previous) => ({
+                        ...previous,
+                        batch_id: "",
+                      }));
+                    }}
+                  />
+                  <span>Request another medicine</span>
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="request_mode"
+                    value="batch"
+                    checked={requestMode === "batch"}
+                    onChange={() => {
+                      setRequestMode("batch");
+                      setFormData((previous) => ({
+                        ...previous,
+                        medicine_name: "",
+                      }));
+                    }}
+                  />
+                  <span>Request a listed batch</span>
+                </label>
+              </fieldset>
+            )}
             <div className="form-field">
-              <label htmlFor="batch_id">
-                Available stock from another organization
-              </label>
-              <select
-                id="batch_id"
-                name="batch_id"
-                value={formData.batch_id}
-                onChange={updateForm}
-                required
-              >
-                <option value="">Select an eligible batch</option>
-                {availableBatches.map((batch) => (
-                  <option key={batch.id} value={batch.id}>
-                    {batch.medicine_name} — {batch.batch_number} ({batch.quantity} units; expires {batch.expiry_date})
-                  </option>
-                ))}
-              </select>
-              {!availableBatches.length && !loading && (
-                <small className="redistribution-stock-empty">
-                  No eligible stock is available. Another active, verified
-                  organization must have an unexpired available batch before
-                  you can submit a request.
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary btn-sm"
-                    onClick={loadRedistribution}
-                    disabled={loading}
+              {usesBatchRequest ? (
+                <>
+                  <label htmlFor="batch_id">
+                    Available stock from another organization
+                  </label>
+                  <select
+                    id="batch_id"
+                    name="batch_id"
+                    value={formData.batch_id}
+                    onChange={updateForm}
+                    required
                   >
-                    Refresh eligible stock
-                  </button>
+                    <option value="">Select an eligible batch</option>
+                    {availableBatches.map((batch) => (
+                      <option key={batch.id} value={batch.id}>
+                        {batch.medicine_name} — {batch.batch_number} ({batch.quantity} units; expires {batch.expiry_date})
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : (
+                <>
+                  <label htmlFor="medicine_name">Medicine needed</label>
+                  <input
+                    id="medicine_name"
+                    type="text"
+                    name="medicine_name"
+                    value={formData.medicine_name}
+                    onChange={updateForm}
+                    minLength="2"
+                    maxLength="150"
+                    placeholder="Enter the exact medicine name and strength"
+                    required
+                  />
+                </>
+              )}
+              {!usesBatchRequest && !loading && (
+                <small className="redistribution-stock-empty">
+                  {availableBatches.length
+                    ? "This open need is visible to verified partners and does not reserve stock. Partners can match an exact medicine name."
+                    : "No partner surplus is listed right now. This creates an open need—not a stock reservation or guarantee. Verified partners can match an exact medicine-name offer, and an administrator must still approve any transfer."}
+                  {!availableBatches.length && (
+                    <button
+                      type="button"
+                      className="btn btn-outline-secondary btn-sm"
+                      onClick={loadRedistribution}
+                      disabled={loading}
+                    >
+                      Refresh eligible stock
+                    </button>
+                  )}
                 </small>
               )}
             </div>
@@ -434,14 +580,125 @@ function Redistribution({ organization }) {
                 value={formData.quantity}
                 onChange={updateForm}
                 min="1"
-                max={availableBatches.find((batch) => batch.id === Number(formData.batch_id))?.quantity}
+                step="1"
+                max={usesBatchRequest
+                  ? availableBatches.find(
+                    (batch) => batch.id === Number(formData.batch_id)
+                  )?.quantity
+                  : undefined}
                 required
               />
             </div>
-            <button type="submit" className="primary-btn" disabled={saving || !availableBatches.length}>
-              {saving ? "Submitting..." : "Submit for Review"}
+            <button type="submit" className="primary-btn" disabled={saving || loading}>
+              {saving
+                ? "Submitting..."
+                : usesBatchRequest
+                  ? "Submit for Review"
+                  : "Submit Open Request"}
             </button>
           </form>
+        </div>
+      )}
+
+      {organization?.is_verified && (
+        <div className="redistribution-section">
+          <div className="section-heading">
+            <div>
+              <h3>Open Requests from Partner Organizations</h3>
+              <p>
+                Match only requests that exactly match an approved surplus
+                offer in your inventory. Human review is still required.
+              </p>
+            </div>
+          </div>
+          <div className="table-container">
+            <table className="redistribution-table">
+              <thead>
+                <tr>
+                  <th>Medicine needed</th>
+                  <th>Quantity</th>
+                  <th>Requesting organization</th>
+                  <th>Your eligible batch</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan="5" className="empty-table">
+                      Loading open partner requests...
+                    </td>
+                  </tr>
+                ) : openRequests.length ? (
+                  openRequests.map((request) => {
+                    const matchableBatches = ownBatches.filter((batch) => (
+                      batch.batch_status === "available" &&
+                      batch.expiry_date >= new Date().toISOString().slice(0, 10) &&
+                      normalizeMedicineName(batch.medicine_name) ===
+                        normalizeMedicineName(request.medicine_name) &&
+                      getRemainingOfferedQuantity(batch) >=
+                        request.requested_quantity
+                    ));
+
+                    return (
+                      <tr key={request.id}>
+                        <td>{request.medicine_name}</td>
+                        <td>{request.requested_quantity}</td>
+                        <td>{request.requesting_organization_name}</td>
+                        <td>
+                          {matchableBatches.length ? (
+                            <select
+                              value={matchBatchByRequest[request.id] || ""}
+                              onChange={(event) => {
+                                const { value } = event.target;
+                                setMatchBatchByRequest((previous) => ({
+                                  ...previous,
+                                  [request.id]: value,
+                                }));
+                              }}
+                              aria-label={`Batch for request ${request.id}`}
+                            >
+                              <option value="">Select matching batch</option>
+                              {matchableBatches.map((batch) => (
+                                <option key={batch.id} value={batch.id}>
+                                  {batch.batch_number} — {getRemainingOfferedQuantity(batch)} units;
+                                  {" "}expires {batch.expiry_date}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            "No matching approved surplus offer"
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-primary"
+                            onClick={() => matchOpenRequest(request.id)}
+                            disabled={
+                              matchingRequestId === request.id ||
+                              !matchableBatches.length ||
+                              !matchBatchByRequest[request.id]
+                            }
+                          >
+                            {matchingRequestId === request.id
+                              ? "Matching..."
+                              : "Match request"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan="5" className="empty-table">
+                      No open partner medicine requests are available.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -465,6 +722,7 @@ function Redistribution({ organization }) {
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
             <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
           </select>
         </div>
         <div className="table-container">
@@ -477,32 +735,53 @@ function Redistribution({ organization }) {
                 <th>Requesting Organization</th>
                 <th>Date</th>
                 <th>Status</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="6" className="empty-table">Loading requests...</td></tr>
+                <tr><td colSpan="7" className="empty-table">Loading requests...</td></tr>
               ) : filteredRequests.length ? (
                 filteredRequests.map((request) => {
                   const batch = batchById.get(request.batch_id);
                   const requester = organizationById.get(request.requesting_organization_id);
                   return (
                     <tr key={request.id}>
-                      <td>{batch?.medicine_name || `Batch #${request.batch_id}`}</td>
-                      <td>{batch?.batch_number || "—"}</td>
+                      <td>{request.medicine_name || batch?.medicine_name || `Batch #${request.batch_id}`}</td>
+                      <td>
+                        {request.batch_number || batch?.batch_number ||
+                          (request.batch_id ? "—" : "Awaiting match")}
+                      </td>
                       <td>{request.requested_quantity}</td>
-                      <td>{requester?.name || `Organization #${request.requesting_organization_id}`}</td>
+                      <td>{request.requesting_organization_name || requester?.name || `Organization #${request.requesting_organization_id}`}</td>
                       <td>{request.created_at ? new Date(request.created_at).toLocaleDateString() : "—"}</td>
                       <td>
                         <span className={`request-status ${request.status}`}>
-                          {request.status}
+                          {request.status === "pending" && !request.batch_id
+                            ? "Open · awaiting match"
+                            : request.status}
                         </span>
+                      </td>
+                      <td>
+                        {request.requesting_organization_id === organization?.id &&
+                        request.status === "pending" ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-danger"
+                            onClick={() => cancelRequest(request.id)}
+                            disabled={cancellingRequestId === request.id}
+                          >
+                            {cancellingRequestId === request.id
+                              ? "Cancelling..."
+                              : "Cancel"}
+                          </button>
+                        ) : "—"}
                       </td>
                     </tr>
                   );
                 })
               ) : (
-                <tr><td colSpan="6" className="empty-table">No redistribution requests found.</td></tr>
+                <tr><td colSpan="7" className="empty-table">No redistribution requests found.</td></tr>
               )}
             </tbody>
           </table>

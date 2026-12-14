@@ -13,13 +13,18 @@ from app.models.redistribution import RedistributionRequest, Transfer
 from app.routes.redistribution import (
     approve_request,
     approve_batch_offer,
+    cancel_request,
     complete_transfer,
     create_request,
     get_available_batches,
+    get_open_requests,
+    get_requests,
+    match_open_request,
     submit_batch_offer,
 )
 from app.schemas.redistribution import (
     RedistributionOfferCreate,
+    RedistributionRequestMatch,
     RedistributionRequestCreate,
 )
 
@@ -147,6 +152,135 @@ class RedistributionWorkflowTests(unittest.TestCase):
         ).one()
         self.assertEqual(saved_request.status, "pending")
         self.assertEqual(self.session.query(Transfer).count(), 0)
+
+    def test_open_request_can_be_matched_and_approved_without_listed_batches(self):
+        created = create_request(
+            RedistributionRequestCreate(
+                medicine_name="  Paracetamol  ",
+                requested_quantity=5
+            ),
+            self.session,
+            self.recipient
+        )
+        self.assertIsNone(created["batch_id"])
+        self.assertEqual(created["medicine_name"], "Paracetamol")
+        self.assertEqual(
+            get_open_requests(self.session, self.owner)["total"],
+            1
+        )
+        requester_view = next(
+            item
+            for item in get_requests(
+                self.session,
+                self.recipient
+            )["requests"]
+            if item["id"] == created["request_id"]
+        )
+        self.assertEqual(requester_view["medicine_name"], "Paracetamol")
+        self.assertIsNone(requester_view["batch_id"])
+
+        matched = match_open_request(
+            created["request_id"],
+            RedistributionRequestMatch(batch_id=self.session.query(
+                MedicineBatch
+            ).one().id),
+            self.session,
+            self.owner
+        )
+        batch = self.session.query(MedicineBatch).one()
+        saved_request = self.session.query(RedistributionRequest).filter_by(
+            id=created["request_id"]
+        ).one()
+        self.assertTrue(matched["stock_reserved"])
+        self.assertEqual(batch.reserved_quantity, 5)
+        self.assertEqual(saved_request.batch_id, batch.id)
+
+        transfer = approve_request(
+            created["request_id"],
+            self.session,
+            None
+        )
+        self.session.refresh(batch)
+        self.assertEqual(transfer["remaining_quantity"], 15)
+        self.assertEqual(batch.reserved_quantity, 0)
+        self.assertEqual(batch.offered_quantity, 15)
+
+    def test_open_request_requires_exact_name_and_stock_cannot_be_overreserved(self):
+        mismatch = create_request(
+            RedistributionRequestCreate(
+                medicine_name="Amoxicillin 250mg",
+                requested_quantity=1
+            ),
+            self.session,
+            self.recipient
+        )
+        batch = self.session.query(MedicineBatch).one()
+        with self.assertRaises(HTTPException) as wrong_medicine:
+            match_open_request(
+                mismatch["request_id"],
+                RedistributionRequestMatch(batch_id=batch.id),
+                self.session,
+                self.owner
+            )
+        self.assertEqual(wrong_medicine.exception.status_code, 400)
+        self.assertEqual(batch.reserved_quantity, 0)
+
+        first = create_request(
+            RedistributionRequestCreate(
+                medicine_name="Paracetamol",
+                requested_quantity=16
+            ),
+            self.session,
+            self.recipient
+        )
+        match_open_request(
+            first["request_id"],
+            RedistributionRequestMatch(batch_id=batch.id),
+            self.session,
+            self.owner
+        )
+        second = create_request(
+            RedistributionRequestCreate(
+                medicine_name="Paracetamol",
+                requested_quantity=5
+            ),
+            self.session,
+            self.recipient
+        )
+        with self.assertRaises(HTTPException) as no_remaining_stock:
+            match_open_request(
+                second["request_id"],
+                RedistributionRequestMatch(batch_id=batch.id),
+                self.session,
+                self.owner
+            )
+        self.assertEqual(no_remaining_stock.exception.status_code, 409)
+        self.assertEqual(batch.reserved_quantity, 16)
+
+    def test_cancelling_a_pending_request_releases_its_reservation(self):
+        created = create_request(
+            RedistributionRequestCreate(
+                batch_id=self.session.query(MedicineBatch).one().id,
+                requested_quantity=4
+            ),
+            self.session,
+            self.recipient
+        )
+        batch = self.session.query(MedicineBatch).one()
+        self.assertEqual(batch.reserved_quantity, 4)
+
+        with self.assertRaises(HTTPException) as wrong_organization:
+            cancel_request(created["request_id"], self.session, self.owner)
+        self.assertEqual(wrong_organization.exception.status_code, 404)
+
+        cancelled = cancel_request(
+            created["request_id"],
+            self.session,
+            self.recipient
+        )
+        self.session.refresh(batch)
+        self.assertEqual(cancelled["status"], "cancelled")
+        self.assertEqual(batch.reserved_quantity, 0)
 
     def test_batch_offer_requires_verification_and_reviewer_approval(self):
         batch = self.session.query(MedicineBatch).one()

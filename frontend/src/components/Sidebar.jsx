@@ -31,6 +31,7 @@ function Sidebar({ activePage, setActivePage }) {
     { name: "Expiry Alerts", icon: "◷" },
     { name: "Demand Forecasting", icon: "↗" },
     { name: "Redistribution", icon: "⇄" },
+    { name: "AI Insights", icon: "✦" },
     { name: "Reports", icon: "▥" }
   ];
 

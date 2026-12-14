@@ -76,7 +76,7 @@ function Login() {
         </div>
 
         <div className="auth-brand-footer">
-          AI-Powered Medicine Expiry Prediction System
+          Inventory · Forecasting · Responsible redistribution
         </div>
 
       </div>

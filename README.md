@@ -1,5 +1,10 @@
-# medicine-redistribution-ai
-AI-Powered Medicine Expiry Prediction and Smart Redistribution Management System
+# MedConnect
+Medicine inventory, forecasting and responsible redistribution coordination prototype
+
+The **AI Insights (Demo)** page presents explainable, rule-based summaries
+from the existing inventory, expiry and forecast APIs. It is not a connected
+AI model, does not assess clinical suitability, and cannot approve or dispatch
+medicine.
 
 ## Run the backend
 
@@ -74,6 +79,11 @@ The frontend calls the backend at `http://127.0.0.1:8000` by default. Change
 URL. Newly registered organizations can sign in immediately; administrator
 verification is still required before redistribution. Forecasting demo
 history is synthetic and clearly labelled as such.
+
+If no partner surplus is listed, an organization can submit an open medicine
+request. Active, verified partners can match an exact medicine-name request to
+their approved surplus; matched stock is reserved until reviewer approval,
+rejection or cancellation.
 
 ## Run backend tests
 

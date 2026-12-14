@@ -236,3 +236,187 @@ def migrate_medicine_offer_quantity(engine: Engine) -> None:
             "WHERE batch_status = 'pending_review' "
             "AND offered_quantity IS NULL"
         )
+
+
+def migrate_medicine_reserved_quantity(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
+
+    inspector = inspect(engine)
+    if not inspector.has_table("medicine_batches"):
+        return
+
+    columns = {
+        column["name"]
+        for column in inspector.get_columns("medicine_batches")
+    }
+
+    if "reserved_quantity" not in columns:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE medicine_batches "
+                "ADD COLUMN reserved_quantity INTEGER NOT NULL DEFAULT 0"
+            )
+    else:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "UPDATE medicine_batches "
+                "SET reserved_quantity = 0 "
+                "WHERE reserved_quantity IS NULL"
+            )
+
+
+def migrate_open_redistribution_requests(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
+
+    inspector = inspect(engine)
+    if not inspector.has_table("redistribution_requests"):
+        return
+
+    columns = {
+        column["name"]
+        for column in inspector.get_columns("redistribution_requests")
+    }
+    request_columns = {
+        column["name"]: column
+        for column in inspector.get_columns("redistribution_requests")
+    }
+    batch_id = request_columns.get("batch_id")
+    if batch_id is None or "requesting_organization_id" not in columns:
+        raise RuntimeError(
+            "Cannot migrate redistribution requests: expected request "
+            "ownership columns are missing"
+        )
+
+    needs_rebuild = (
+        bool(batch_id["nullable"] is False)
+        or "medicine_name" not in columns
+        or "stock_reserved" not in columns
+    )
+    if not needs_rebuild:
+        return
+
+    connection = engine.raw_connection()
+    cursor = connection.cursor()
+    foreign_keys_enabled = bool(
+        cursor.execute("PRAGMA foreign_keys").fetchone()[0]
+    )
+
+    try:
+        cursor.execute("PRAGMA foreign_keys = OFF")
+        cursor.execute("BEGIN IMMEDIATE")
+
+        migration_table_exists = cursor.execute(
+            "SELECT 1 FROM sqlite_master "
+            "WHERE type = 'table' "
+            "AND name = 'redistribution_requests__migration'"
+        ).fetchone()
+        if migration_table_exists:
+            raise RuntimeError(
+                "Cannot migrate redistribution requests: "
+                "redistribution_requests__migration already exists"
+            )
+
+        batch_table_exists = cursor.execute(
+            "SELECT 1 FROM sqlite_master "
+            "WHERE type = 'table' AND name = 'medicine_batches'"
+        ).fetchone()
+
+        if "medicine_name" in columns:
+            medicine_name_expression = (
+                "NULLIF(trim(medicine_name), '')"
+            )
+        else:
+            medicine_name_expression = "NULL"
+        if batch_table_exists:
+            medicine_name_expression = (
+                "COALESCE("
+                f"{medicine_name_expression}, "
+                "(SELECT medicine_name FROM medicine_batches "
+                "WHERE medicine_batches.id = redistribution_requests.batch_id)"
+                ")"
+            )
+
+        status_expression = (
+            "COALESCE(status, 'pending')"
+            if "status" in columns
+            else "'pending'"
+        )
+        created_at_expression = (
+            "created_at" if "created_at" in columns else "CURRENT_TIMESTAMP"
+        )
+        reserved_expression = (
+            "COALESCE(stock_reserved, 0)"
+            if "stock_reserved" in columns
+            else "0"
+        )
+
+        cursor.execute(
+            """
+            CREATE TABLE redistribution_requests__migration (
+                id INTEGER NOT NULL PRIMARY KEY,
+                batch_id INTEGER,
+                medicine_name VARCHAR(150),
+                requesting_organization_id INTEGER NOT NULL,
+                requested_quantity INTEGER NOT NULL,
+                status VARCHAR(30) DEFAULT 'pending',
+                stock_reserved BOOLEAN NOT NULL DEFAULT 0,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (batch_id) REFERENCES medicine_batches(id),
+                FOREIGN KEY (requesting_organization_id)
+                    REFERENCES organizations(id)
+            )
+            """
+        )
+        cursor.execute(
+            f"""
+            INSERT INTO redistribution_requests__migration (
+                id, batch_id, medicine_name, requesting_organization_id,
+                requested_quantity, status, stock_reserved, created_at
+            )
+            SELECT
+                id, batch_id, {medicine_name_expression},
+                requesting_organization_id, requested_quantity,
+                {status_expression}, {reserved_expression},
+                {created_at_expression}
+            FROM redistribution_requests
+            """
+        )
+        cursor.execute("DROP TABLE redistribution_requests")
+        cursor.execute(
+            "ALTER TABLE redistribution_requests__migration "
+            "RENAME TO redistribution_requests"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS ix_redistribution_requests_id "
+            "ON redistribution_requests (id)"
+        )
+
+        violations = cursor.execute(
+            "PRAGMA foreign_key_check(redistribution_requests)"
+        ).fetchall()
+        transfers_exist = cursor.execute(
+            "SELECT 1 FROM sqlite_master "
+            "WHERE type = 'table' AND name = 'transfers'"
+        ).fetchone()
+        if transfers_exist:
+            violations.extend(
+                cursor.execute("PRAGMA foreign_key_check(transfers)").fetchall()
+            )
+        if violations:
+            raise RuntimeError(
+                "Redistribution request migration would leave foreign-key "
+                f"violations: {violations}"
+            )
+
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        cursor.execute(
+            f"PRAGMA foreign_keys = {1 if foreign_keys_enabled else 0}"
+        )
+        cursor.close()
+        connection.close()

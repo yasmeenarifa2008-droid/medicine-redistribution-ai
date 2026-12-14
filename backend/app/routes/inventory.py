@@ -90,6 +90,14 @@ def update_medicine(
                 "currently offered for redistribution"
             )
         )
+    if medicine.quantity < batch.reserved_quantity:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Inventory quantity cannot be lower than stock reserved "
+                "for pending redistribution requests"
+            )
+        )
 
     for field, value in medicine.model_dump(
         exclude={"organization_id"}

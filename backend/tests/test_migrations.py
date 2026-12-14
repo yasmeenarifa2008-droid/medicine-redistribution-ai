@@ -8,6 +8,8 @@ from sqlalchemy import create_engine
 from app.migrations import (
     migrate_legacy_organizations,
     migrate_medicine_offer_quantity,
+    migrate_medicine_reserved_quantity,
+    migrate_open_redistribution_requests,
     migrate_organization_auth_columns,
 )
 
@@ -191,6 +193,97 @@ class OrganizationMigrationTests(unittest.TestCase):
                     (2, "unlisted", None),
                 ]
             )
+
+    def test_open_request_migration_preserves_existing_request_transfer_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "redistribution.db"
+            connection = sqlite3.connect(database_path)
+            connection.executescript(
+                """
+                CREATE TABLE organizations (
+                    id INTEGER PRIMARY KEY
+                );
+                CREATE TABLE medicine_batches (
+                    id INTEGER PRIMARY KEY,
+                    medicine_name VARCHAR(150) NOT NULL,
+                    quantity INTEGER NOT NULL
+                );
+                CREATE TABLE redistribution_requests (
+                    id INTEGER PRIMARY KEY,
+                    batch_id INTEGER NOT NULL,
+                    requesting_organization_id INTEGER NOT NULL,
+                    requested_quantity INTEGER NOT NULL,
+                    status VARCHAR(30),
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (batch_id) REFERENCES medicine_batches(id),
+                    FOREIGN KEY (requesting_organization_id)
+                        REFERENCES organizations(id)
+                );
+                CREATE TABLE transfers (
+                    id INTEGER PRIMARY KEY,
+                    request_id INTEGER NOT NULL,
+                    FOREIGN KEY (request_id)
+                        REFERENCES redistribution_requests(id)
+                );
+                INSERT INTO organizations VALUES (3);
+                INSERT INTO medicine_batches VALUES (
+                    9, 'Paracetamol 500mg', 20
+                );
+                INSERT INTO redistribution_requests (
+                    id, batch_id, requesting_organization_id,
+                    requested_quantity, status
+                ) VALUES (12, 9, 3, 5, 'pending');
+                INSERT INTO transfers VALUES (15, 12);
+                """
+            )
+            connection.commit()
+            connection.close()
+
+            engine = create_engine(f"sqlite:///{database_path}")
+            migrate_medicine_reserved_quantity(engine)
+            migrate_open_redistribution_requests(engine)
+            migrate_open_redistribution_requests(engine)
+
+            connection = sqlite3.connect(database_path)
+            request = connection.execute(
+                "SELECT id, batch_id, medicine_name, "
+                "requesting_organization_id, requested_quantity, status, "
+                "stock_reserved FROM redistribution_requests"
+            ).fetchone()
+            batch_id_column = next(
+                row
+                for row in connection.execute(
+                    "PRAGMA table_info(redistribution_requests)"
+                ).fetchall()
+                if row[1] == "batch_id"
+            )
+            reservation_column = {
+                row[1]
+                for row in connection.execute(
+                    "PRAGMA table_info(medicine_batches)"
+                ).fetchall()
+            }
+            transfer_request_fk = connection.execute(
+                "PRAGMA foreign_key_list(transfers)"
+            ).fetchall()
+            violations = connection.execute(
+                "PRAGMA foreign_key_check"
+            ).fetchall()
+            transfer = connection.execute(
+                "SELECT request_id FROM transfers WHERE id = 15"
+            ).fetchone()
+            connection.close()
+            engine.dispose()
+
+            self.assertEqual(
+                request,
+                (12, 9, "Paracetamol 500mg", 3, 5, "pending", 0)
+            )
+            self.assertEqual(batch_id_column[3], 0)
+            self.assertIn("reserved_quantity", reservation_column)
+            self.assertEqual(transfer_request_fk[0][2], "redistribution_requests")
+            self.assertEqual(transfer, (12,))
+            self.assertEqual(violations, [])
 
 
 if __name__ == "__main__":

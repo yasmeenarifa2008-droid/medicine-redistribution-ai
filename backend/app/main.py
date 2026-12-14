@@ -6,7 +6,9 @@ from dotenv import load_dotenv
 from app.database import Base, engine
 from app.migrations import (
     migrate_medicine_offer_quantity,
+    migrate_medicine_reserved_quantity,
     migrate_legacy_organizations,
+    migrate_open_redistribution_requests,
     migrate_organization_auth_columns,
 )
 
@@ -35,13 +37,18 @@ from app.routes.redistribution import (
 migrate_legacy_organizations(engine)
 migrate_organization_auth_columns(engine)
 migrate_medicine_offer_quantity(engine)
+migrate_medicine_reserved_quantity(engine)
+migrate_open_redistribution_requests(engine)
 Base.metadata.create_all(bind=engine)
 load_dotenv()
 
 
 app = FastAPI(
-    title="Medicine Redistribution AI",
-    description="AI-Powered Medicine Expiry Prediction and Smart Redistribution Management System",
+    title="MedConnect",
+    description=(
+        "Medicine inventory, forecasting and responsible redistribution "
+        "coordination prototype"
+    ),
     version="1.0.0"
 )
 
@@ -60,7 +67,7 @@ app.add_middleware(
 @app.get("/")
 def home():
     return {
-        "message": "Medicine Redistribution AI Backend is running!",
+        "message": "MedConnect API is running!",
         "status": "success"
     }
 
