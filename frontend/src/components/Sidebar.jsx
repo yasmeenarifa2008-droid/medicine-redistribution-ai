@@ -27,6 +27,7 @@ function Sidebar({ activePage, setActivePage }) {
   const menuItems = [
     { name: "Dashboard", icon: "▦" },
     { name: "Organizations", icon: "⌂" },
+    { name: "Organization Profile", icon: "◎" },
     { name: "Inventory", icon: "▤" },
     { name: "Expiry Alerts", icon: "◷" },
     { name: "Demand Forecasting", icon: "↗" },

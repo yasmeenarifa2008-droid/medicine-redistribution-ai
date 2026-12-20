@@ -1,9 +1,9 @@
-const API_BASE_URL = (
+﻿const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
 
-async function apiRequest(endpoint, options = {}) {
-  const token = sessionStorage.getItem("access_token");
+async function apiRequest(endpoint, options = {}, tokenKey = "access_token") {
+  const token = sessionStorage.getItem(tokenKey);
   const headers = {
     "Content-Type": "application/json",
     ...options.headers,
@@ -45,11 +45,97 @@ async function apiRequest(endpoint, options = {}) {
   return data;
 }
 
+function adminApiRequest(endpoint, options = {}) {
+  return apiRequest(endpoint, options, "admin_access_token");
+}
+
 export function registerOrganization(organizationData) {
   return apiRequest("/api/auth/register", {
     method: "POST",
     body: JSON.stringify(organizationData),
   });
+}
+
+export function getOrganizationProfile() {
+  return apiRequest("/api/organization-profile/");
+}
+
+export function updateOrganizationProfile(profile) {
+  return apiRequest("/api/organization-profile/", {
+    method: "PATCH",
+    body: JSON.stringify(profile),
+  });
+}
+
+export function uploadOrganizationCertificate(file) {
+  const query = new URLSearchParams({ filename: file.name });
+  return apiRequest(`/api/organization-profile/certificates?${query}`, {
+    method: "POST",
+    headers: { "Content-Type": file.type },
+    body: file,
+  });
+}
+
+export function adminLogin(credentials) {
+  return adminApiRequest("/api/admin/auth/login", {
+    method: "POST",
+    body: JSON.stringify(credentials),
+  });
+}
+
+export function getCurrentAdmin() {
+  return adminApiRequest("/api/admin/auth/me");
+}
+
+export function logoutAdmin() {
+  return adminApiRequest("/api/admin/auth/logout", { method: "POST" });
+}
+
+export function getPendingOrganizations() {
+  return adminApiRequest("/api/admin/organizations/pending");
+}
+
+export function getAdminOrganizations(status) {
+  const query = new URLSearchParams({ status });
+  return adminApiRequest(`/api/admin/organizations/directory?${query}`);
+}
+
+export function verifyOrganization(organizationId) {
+  return adminApiRequest(`/api/admin/organizations/${organizationId}/verify`, {
+    method: "POST",
+  });
+}
+
+export function rejectOrganization(organizationId) {
+  return adminApiRequest(`/api/admin/organizations/${organizationId}/reject`, {
+    method: "POST",
+  });
+}
+
+export async function downloadAdminCertificate(organizationId, certificate) {
+  const token = sessionStorage.getItem("admin_access_token");
+  let response;
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/api/admin/organizations/${organizationId}/certificates/${certificate.id}`,
+      { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }
+    );
+  } catch {
+    throw new Error("Cannot connect to the backend. Check that FastAPI is running.");
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.detail || `Request failed with status ${response.status}.`);
+  }
+
+  const objectUrl = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = certificate.filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
 }
 
 export function loginOrganization(credentials) {
@@ -69,6 +155,17 @@ export function logoutOrganization() {
 
 export function getHealth() {
   return apiRequest("/health");
+}
+
+export function getOpenAiStatus() {
+  return apiRequest("/api/ai/status");
+}
+
+export function sendOpenAiChat(messages, language) {
+  return apiRequest("/api/ai/chat", {
+    method: "POST",
+    body: JSON.stringify({ messages, language }),
+  });
 }
 
 export function getOrganizations() {
@@ -91,6 +188,56 @@ export function updateInventoryBatch(batchId, batch) {
     method: "PUT",
     body: JSON.stringify(batch),
   });
+}
+
+export function previewInventoryImport(file) {
+  const query = new URLSearchParams({ filename: file.name });
+  return apiRequest(`/api/inventory/import/preview?${query}`, {
+    method: "POST",
+    headers: { "Content-Type": "text/csv" },
+    body: file,
+  });
+}
+
+export function importInventoryCsv(file) {
+  const query = new URLSearchParams({ filename: file.name });
+  return apiRequest(`/api/inventory/import?${query}`, {
+    method: "POST",
+    headers: { "Content-Type": "text/csv" },
+    body: file,
+  });
+}
+
+export async function downloadInventoryImportTemplate() {
+  const token = sessionStorage.getItem("access_token");
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/inventory/import-template`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error("Cannot connect to the backend. Check that FastAPI is running.");
+  }
+  if (!response.ok) {
+    const responseText = await response.text();
+    let detail;
+    try {
+      detail = JSON.parse(responseText).detail || "";
+    } catch {
+      detail = responseText;
+    }
+    throw new Error(detail || `Request failed with status ${response.status}.`);
+  }
+
+  const objectUrl = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = "medconnect-inventory-template.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 export function addConsumptionRecord(record) {

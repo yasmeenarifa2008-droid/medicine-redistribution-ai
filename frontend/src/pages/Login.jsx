@@ -91,7 +91,8 @@ function Login() {
             <h2>Sign in to your account</h2>
 
             <p>
-              Access your healthcare inventory dashboard.
+              Access your medicine inventory dashboard for pharmacies, NGOs,
+              healthcare centers, and hospitals with pharmacies.
             </p>
           </div>
 
@@ -165,8 +166,14 @@ function Login() {
             <Link to="/register">Register your organization</Link>
           </div>
 
+          <div className="auth-switch">
+            Administrator?
+            {" "}
+            <Link to="/admin">Open review portal</Link>
+          </div>
+
           <div className="auth-security-note">
-            Authorized healthcare organizations only.
+            For pharmacies, NGOs, healthcare centers, and hospitals with pharmacies.
           </div>
 
         </div>

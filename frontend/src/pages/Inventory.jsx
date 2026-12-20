@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addInventoryBatch,
+  downloadInventoryImportTemplate,
   getInventory,
+  importInventoryCsv,
+  previewInventoryImport,
   updateInventoryBatch,
 } from "../services/api";
 
@@ -31,12 +34,18 @@ function Inventory() {
   const [medicines, setMedicines] = useState([]);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [importFile, setImportFile] = useState(null);
+  const [importPreview, setImportPreview] = useState(null);
+  const [previewingImport, setPreviewingImport] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const importInputRef = useRef(null);
 
   const loadInventory = async () => {
     setLoading(true);
@@ -121,6 +130,62 @@ function Inventory() {
     }
   };
 
+  const handlePreviewImport = async (event) => {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+    setImportPreview(null);
+    if (!importFile) {
+      setError("Choose a CSV file to preview.");
+      return;
+    }
+    if (!importFile.name.toLowerCase().endsWith(".csv")) {
+      setError("Choose a .csv file.");
+      return;
+    }
+    if (importFile.size > 10 * 1024 * 1024) {
+      setError("CSV files must be 10 MB or smaller.");
+      return;
+    }
+
+    setPreviewingImport(true);
+    try {
+      setImportPreview(await previewInventoryImport(importFile));
+    } catch (previewError) {
+      setError(previewError.message);
+    } finally {
+      setPreviewingImport(false);
+    }
+  };
+
+  const handleImport = async () => {
+    if (!importFile || !importPreview?.importable) return;
+    setError("");
+    setSuccess("");
+    setImporting(true);
+    try {
+      const result = await importInventoryCsv(importFile);
+      setSuccess(result.message);
+      setImportPreview(null);
+      setImportFile(null);
+      if (importInputRef.current) importInputRef.current.value = "";
+      await loadInventory();
+    } catch (importError) {
+      setError(importError.message);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleDownloadTemplate = async () => {
+    setError("");
+    try {
+      await downloadInventoryImportTemplate();
+    } catch (downloadError) {
+      setError(downloadError.message);
+    }
+  };
+
   const expiringCount = medicines.filter((medicine) =>
     ["Critical", "Expiring Soon"].includes(getStatus(medicine.expiry_date))
   ).length;
@@ -142,6 +207,18 @@ function Inventory() {
             disabled={loading}
           >
             Refresh
+          </button>
+          <button
+            className="btn btn-outline-primary me-2"
+            onClick={() => {
+              setShowImport((visible) => !visible);
+              setImportPreview(null);
+              setImportFile(null);
+              if (importInputRef.current) importInputRef.current.value = "";
+              setError("");
+            }}
+          >
+            {showImport ? "Close CSV Import" : "Import CSV"}
           </button>
           <button
             className="btn btn-success"
@@ -175,6 +252,121 @@ function Inventory() {
           <h3>{loading ? "—" : expiredCount}</h3>
         </div>
       </div>
+
+      {showImport && (
+        <section className="inventory-import-card">
+          <div className="inventory-import-heading">
+            <div>
+              <h3>Bulk inventory import</h3>
+              <p>
+                Upload a UTF-8 CSV using the template. Imports are validated
+                before saving, limited to 10 MB and 10,000 rows, and added as
+                unlisted inventory.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              onClick={handleDownloadTemplate}
+            >
+              Download CSV template
+            </button>
+          </div>
+          <form className="inventory-import-form" onSubmit={handlePreviewImport}>
+            <label htmlFor="inventory-import-file">CSV file</label>
+            <div>
+              <input
+                ref={importInputRef}
+                id="inventory-import-file"
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(event) => {
+                  setImportFile(event.target.files[0] || null);
+                  setImportPreview(null);
+                  setError("");
+                }}
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={previewingImport || importing}
+              >
+                {previewingImport ? "Checking file..." : "Preview import"}
+              </button>
+            </div>
+          </form>
+
+          {importPreview && (
+            <div className="inventory-import-preview" aria-live="polite">
+              <h4>Import preview</h4>
+              <p>
+                {importPreview.valid_rows} valid · {importPreview.invalid_rows} invalid ·{" "}
+                {importPreview.total_rows} total rows
+              </p>
+              {importPreview.sample.length > 0 && (
+                <div className="table-responsive">
+                  <table className="table table-sm">
+                    <thead>
+                      <tr>
+                        <th>Medicine</th>
+                        <th>Manufacturer</th>
+                        <th>Batch</th>
+                        <th>Quantity</th>
+                        <th>Expiry</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {importPreview.sample.map((item) => (
+                        <tr key={`${item.medicine_name}-${item.batch_number}`}>
+                          <td>{item.medicine_name}</td>
+                          <td>{item.manufacturer}</td>
+                          <td>{item.batch_number}</td>
+                          <td>{item.quantity}</td>
+                          <td>{item.expiry_date}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {importPreview.errors.length > 0 && (
+                <div className="inventory-import-errors" role="alert">
+                  <strong>Fix the following CSV rows before importing:</strong>
+                  <ul>
+                    {importPreview.errors.slice(0, 20).map((rowError) => (
+                      <li key={`${rowError.row}-${rowError.errors.join("|")}`}>
+                        Row {rowError.row}: {rowError.errors.join(" ")}
+                      </li>
+                    ))}
+                  </ul>
+                  {importPreview.error_count > 20 && (
+                    <small>
+                      Showing the first 20 of {importPreview.error_count} row errors.
+                    </small>
+                  )}
+                </div>
+              )}
+              {importPreview.importable && (
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  onClick={handleImport}
+                  disabled={importing}
+                >
+                  {importing
+                    ? "Importing..."
+                    : `Import ${importPreview.valid_rows} batches`}
+                </button>
+              )}
+              {!importPreview.importable && importPreview.total_rows === 0 && (
+                <p className="inventory-import-errors">
+                  No inventory data rows were found in this file.
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {showForm && (
         <div className="inventory-form-card">

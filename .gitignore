@@ -216,6 +216,7 @@ tempCodeRunnerFile.py
 *.bak
 .env.*
 !.env.example
+backend/private_uploads/
 
 # JavaScript dependencies and build output
 node_modules/

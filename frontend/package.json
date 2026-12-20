@@ -12,6 +12,8 @@
   "dependencies": {
     "bootstrap": "^5.3.9",
     "chart.js": "^4.6.3",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "react": "^19.3.1",
     "react-chartjs-2": "^6.0.0",
     "react-dom": "^19.3.1",

@@ -40,8 +40,8 @@ function Organizations() {
     <div className="reports-page">
       <div className="page-heading">
         <div>
-          <h2>Verified Organizations</h2>
-          <p>Active organizations approved to participate in the platform.</p>
+          <h2>Verified Network Partners</h2>
+          <p>Active pharmacies, NGOs, healthcare centers, and hospital pharmacies approved to participate.</p>
         </div>
         <button className="btn btn-outline-success" onClick={loadOrganizations} disabled={loading}>
           Refresh
@@ -54,7 +54,7 @@ function Organizations() {
           <table className="table">
             <thead>
               <tr>
-                <th>Organization</th>
+                <th>Partner</th>
                 <th>Type</th>
                 <th>Location</th>
                 <th>Contact Email</th>

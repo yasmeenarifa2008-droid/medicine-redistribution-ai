@@ -211,6 +211,30 @@ def migrate_organization_auth_columns(engine: Engine) -> None:
         )
 
 
+def migrate_organization_coordinates(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
+
+    inspector = inspect(engine)
+    if not inspector.has_table("organizations"):
+        return
+
+    columns = {
+        column["name"]
+        for column in inspector.get_columns("organizations")
+    }
+
+    with engine.begin() as connection:
+        if "latitude" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE organizations ADD COLUMN latitude FLOAT"
+            )
+        if "longitude" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE organizations ADD COLUMN longitude FLOAT"
+            )
+
+
 def migrate_medicine_offer_quantity(engine: Engine) -> None:
     if engine.dialect.name != "sqlite":
         return

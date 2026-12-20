@@ -3,22 +3,29 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from typing import Literal
 
 from app.database import get_db
+from app.models.admin import AdminSession, AdminUser
 from app.models.auth_session import AuthSession
 from app.models.organization import Organization
+from app.models.organization_certificate import OrganizationCertificate
 from app.schemas.auth import (
+    AdminAccountCreate,
     AdminAccountCredentials,
+    AdminLogin,
     OrganizationLogin,
     OrganizationRegistration,
 )
 from app.security import (
     SESSION_TTL_SECONDS,
     bearer_scheme,
+    create_admin_session_token,
     create_session_token,
+    get_current_admin,
     get_current_organization,
     hash_password,
-    require_admin_key,
+    require_admin_access,
     token_digest,
     verify_password,
 )
@@ -113,6 +120,8 @@ def login_organization(
             "organization_type": organization.organization_type,
             "location": organization.location,
             "contact_email": organization.contact_email,
+            "latitude": organization.latitude,
+            "longitude": organization.longitude,
             "is_verified": organization.is_verified,
             "is_active": organization.is_active
         }
@@ -129,6 +138,8 @@ def get_current_account(
         "organization_type": organization.organization_type,
         "location": organization.location,
         "contact_email": organization.contact_email,
+        "latitude": organization.latitude,
+        "longitude": organization.longitude,
         "is_verified": organization.is_verified,
         "is_active": organization.is_active
     }
@@ -156,11 +167,103 @@ def logout_organization(
     return {"message": "Session ended"}
 
 
+@admin_router.post("/auth/login")
+def login_admin(
+    credentials: AdminLogin,
+    db: Session = Depends(get_db),
+):
+    admin_user = db.query(AdminUser).filter(
+        func.lower(AdminUser.email) == credentials.email,
+        AdminUser.is_active.is_(True),
+    ).first()
+    if admin_user is None or not verify_password(
+        credentials.password,
+        admin_user.password_hash,
+    ):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    return {
+        "access_token": create_admin_session_token(db, admin_user),
+        "token_type": "bearer",
+        "expires_in": SESSION_TTL_SECONDS,
+        "admin": {
+            "id": admin_user.id,
+            "email": admin_user.email,
+            "display_name": admin_user.display_name,
+        },
+    }
+
+
+@admin_router.get("/auth/me")
+def get_admin_account(
+    admin_user: AdminUser = Depends(get_current_admin),
+):
+    return {
+        "id": admin_user.id,
+        "email": admin_user.email,
+        "display_name": admin_user.display_name,
+    }
+
+
+@admin_router.post("/auth/logout")
+def logout_admin(
+    admin_user: AdminUser = Depends(get_current_admin),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+):
+    if credentials is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Admin bearer authentication is required",
+        )
+    db.query(AdminSession).filter(
+        AdminSession.admin_user_id == admin_user.id,
+        AdminSession.token_hash == token_digest(credentials.credentials),
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {"message": "Admin session ended"}
+
+
+@admin_router.post("/users", status_code=201)
+def create_admin_user(
+    account: AdminAccountCreate,
+    db: Session = Depends(get_db),
+    _: None = Depends(require_admin_access),
+):
+    existing = db.query(AdminUser.id).filter(
+        func.lower(AdminUser.email) == account.email
+    ).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="Admin email is already in use")
+
+    admin_user = AdminUser(
+        email=account.email,
+        display_name=account.display_name.strip(),
+        password_hash=hash_password(account.password),
+        is_active=True,
+    )
+    db.add(admin_user)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Admin email is already in use",
+        ) from error
+    db.refresh(admin_user)
+    return {
+        "id": admin_user.id,
+        "email": admin_user.email,
+        "display_name": admin_user.display_name,
+    }
+
+
 @admin_router.post("/organizations/{organization_id}/verify")
 def verify_organization(
     organization_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_key)
+    _: None = Depends(require_admin_access)
 ):
     organization = db.query(Organization).filter(
         Organization.id == organization_id
@@ -191,7 +294,7 @@ def set_organization_credentials(
     organization_id: int,
     credentials: AdminAccountCredentials,
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_key)
+    _: None = Depends(require_admin_access)
 ):
     organization = db.query(Organization).filter(
         Organization.id == organization_id
@@ -227,7 +330,7 @@ def set_organization_credentials(
 @admin_router.get("/organizations/pending")
 def get_pending_organizations(
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_key)
+    _: None = Depends(require_admin_access)
 ):
     organizations = db.query(Organization).filter(
         Organization.is_verified.is_(False),
@@ -243,10 +346,61 @@ def get_pending_organizations(
                 "organization_type": organization.organization_type,
                 "location": organization.location,
                 "contact_email": organization.contact_email,
-                "phone": organization.phone
+                "phone": organization.phone,
+                "latitude": organization.latitude,
+                "longitude": organization.longitude,
+                "certificates": [
+                    {
+                        "id": certificate.id,
+                        "filename": certificate.original_filename,
+                        "content_type": certificate.content_type,
+                        "size_bytes": certificate.size_bytes,
+                        "uploaded_at": certificate.uploaded_at,
+                    }
+                    for certificate in db.query(OrganizationCertificate).filter(
+                        OrganizationCertificate.organization_id == organization.id
+                    ).order_by(OrganizationCertificate.id).all()
+                ],
             }
             for organization in organizations
         ]
+    }
+
+
+@admin_router.get("/organizations/directory")
+def get_organization_directory(
+    status: Literal["verified", "rejected"],
+    db: Session = Depends(get_db),
+    _: None = Depends(require_admin_access),
+):
+    query = db.query(Organization)
+    if status == "verified":
+        query = query.filter(
+            Organization.is_verified.is_(True),
+            Organization.is_active.is_(True),
+        )
+    else:
+        query = query.filter(
+            Organization.is_verified.is_(False),
+            Organization.is_active.is_(False),
+        )
+
+    organizations = query.order_by(Organization.id).all()
+    return {
+        "total": len(organizations),
+        "organizations": [
+            {
+                "id": organization.id,
+                "name": organization.name,
+                "organization_type": organization.organization_type,
+                "location": organization.location,
+                "contact_email": organization.contact_email,
+                "phone": organization.phone,
+                "is_verified": organization.is_verified,
+                "is_active": organization.is_active,
+            }
+            for organization in organizations
+        ],
     }
 
 
@@ -254,7 +408,7 @@ def get_pending_organizations(
 def reject_organization(
     organization_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_key)
+    _: None = Depends(require_admin_access)
 ):
     organization = db.query(Organization).filter(
         Organization.id == organization_id

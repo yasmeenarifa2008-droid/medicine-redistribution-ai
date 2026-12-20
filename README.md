@@ -1,10 +1,22 @@
 # MedConnect
-Medicine inventory, forecasting and responsible redistribution coordination prototype
+Medicine inventory, forecasting, and responsible redistribution prototype for
+pharmacies, NGOs, healthcare centers, and hospitals with pharmacies.
 
 The **AI Insights (Demo)** page presents explainable, rule-based summaries
 from the existing inventory, expiry and forecast APIs. It is not a connected
 AI model, does not assess clinical suitability, and cannot approve or dispatch
 medicine.
+
+The AI page has a local assistant that can search signed-in organization data
+without an external AI call, and an optional OpenAI chat that sends its own
+conversation text only; it does not attach MedConnect organization records.
+Microphone input uses browser speech recognition when available, which may
+process audio through the browser's speech service before sending the transcript
+to OpenAI. Set `OPENAI_API_KEY` in the private `backend/.env` to enable OpenAI.
+Keep the key on the backend, never in frontend configuration. OpenAI states API
+inputs and outputs are not used to train models by default, but abuse-monitoring
+logs may retain content for up to 30 days; Zero Data Retention requires approval.
+Do not enter sensitive or patient information in external AI chat.
 
 ## Run the backend
 
@@ -43,11 +55,36 @@ registrations, then use `POST /api/admin/organizations/{id}/verify` or
 `/reject`. Organization API access uses expiring bearer sessions. This demo
 authentication is not a production identity or role-management system.
 
+## Organization review portal
+
+Set `ADMIN_EMAIL`, `ADMIN_PASSWORD` (at least 12 characters), and optionally
+`ADMIN_DISPLAY_NAME` in the private `backend/.env` file before starting the
+backend. On startup, the first administrator is created only if that email is
+not already registered; later starts do not reset its password. Sign in at
+`http://localhost:5173/admin`. An authenticated administrator can create
+additional named admin accounts through `POST /api/admin/users`. The existing
+`X-Admin-Key` reviewer API remains available for compatibility; never put that
+key in frontend code.
+
+Organizations can add latitude/longitude coordinates and upload PDF, PNG, or
+JPEG verification certificates from the Organization Profile page. Only
+authenticated administrators can download the stored files, and they are kept
+in `backend/private_uploads` by default, outside the static frontend directory.
+If a verified organization changes its location or uploads a new certificate,
+it returns to pending verification. Administrators can open submitted
+coordinates in OpenStreetMap.
+
+This local prototype stores certificate bytes on backend disk without
+encryption at rest. Before production, deploy behind HTTPS, configure
+restricted encrypted object storage and backups, and add operational controls
+for administrator MFA, audit trails, retention, and incident response. Do not
+use real or sensitive organization documents in a public demo deployment.
+
 For a legacy organization that has no login credentials, an administrator must
 first call `PUT /api/admin/organizations/{id}/credentials` with its email and a
-new password, then call the verification endpoint. Reviewer-only actions must
-be performed through Swagger or a trusted administrative client; never put the
-admin key in frontend code.
+new password, then call the verification endpoint. Reviewers can use the
+separate `/admin` portal or Swagger/trusted administrative clients. Never put
+the admin key in frontend code.
 
 Signed-in organizations can create and edit their own inventory batches, record
 daily consumption through `/api/consumption/`, and view forecasts based on that
@@ -84,6 +121,25 @@ If no partner surplus is listed, an organization can submit an open medicine
 request. Active, verified partners can match an exact medicine-name request to
 their approved surplus; matched stock is reserved until reviewer approval,
 rejection or cancellation.
+
+## Downloadable reports
+
+The Reports page provides filtered inventory CSV export and a downloadable
+PDF report with organization name, generation date, inventory/expiry summary,
+filtered inventory details, and redistribution request statuses. Report
+generation runs in the browser using data fetched for the signed-in
+organization; generated documents are not uploaded to MedConnect.
+
+## Bulk inventory CSV import
+
+The Inventory page accepts UTF-8 CSV files using the downloadable template.
+Required columns are `medicine_name`, `manufacturer`, `batch_number`,
+`manufacturing_date`, `expiry_date`, and `quantity`; `storage_requirements` is
+optional. Dates must use `YYYY-MM-DD`. The interface previews up to 10 sample
+rows and reports validation or duplicate errors before saving. Imports are
+all-or-nothing, organization-scoped, limited to 10 MB and 10,000 data rows, and
+create unlisted batches; importing never automatically offers stock to another
+organization.
 
 ## Run backend tests
 

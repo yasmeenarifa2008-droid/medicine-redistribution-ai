@@ -1,5 +1,5 @@
 
-from sqlalchemy import Boolean, Column, Integer, String, text
+from sqlalchemy import Boolean, Column, Float, Integer, String, text
 from app.database import Base
 
 
@@ -13,6 +13,8 @@ class Organization(Base):
     contact_email = Column(String(150), nullable=True, unique=True)
     phone = Column(String(20), nullable=True)
     password_hash = Column(String(255), nullable=True)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
     is_verified = Column(Boolean, default=False)
     is_active = Column(
         Boolean,

@@ -11,6 +11,7 @@ import Navbar from "./components/Navbar";
 import Sidebar from "./components/Sidebar";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import AdminReview from "./pages/AdminReview";
 import Dashboard from "./pages/Dashboard";
 import Forecast from "./pages/Forecast";
 import Inventory from "./pages/Inventory";
@@ -19,6 +20,7 @@ import Organizations from "./pages/Organizations";
 import Redistribution from "./pages/Redistribution";
 import Reports from "./pages/Reports";
 import AIAssistant from "./pages/AIAssistant";
+import OrganizationProfile from "./pages/OrganizationProfile";
 import { getCurrentOrganization, logoutOrganization } from "./services/api";
 
 import "./auth.css";
@@ -92,12 +94,13 @@ function MainLayout() {
   const pages = {
     Dashboard: <Dashboard />,
     Organizations: <Organizations />,
+    "Organization Profile": <OrganizationProfile />,
     Inventory: <Inventory />,
     "Expiry Alerts": <ExpiryAlerts />,
     "Demand Forecasting": <Forecast organization={organization} />,
     Redistribution: <Redistribution organization={organization} />,
     "AI Insights": <AIAssistant organization={organization} />,
-    Reports: <Reports />,
+    Reports: <Reports organization={organization} />,
   };
 
   return (
@@ -121,6 +124,7 @@ function App() {
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/admin" element={<AdminReview />} />
         <Route
           path="/dashboard"
           element={

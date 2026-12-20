@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.models.admin import AdminSession, AdminUser
 from app.models.auth_session import AuthSession
 from app.models.organization import Organization
 
@@ -75,8 +76,81 @@ def create_session_token(db: Session, organization: Organization) -> str:
     return token
 
 
+def create_admin_session_token(db: Session, admin_user: AdminUser) -> str:
+    token = secrets.token_urlsafe(32)
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(seconds=SESSION_TTL_SECONDS)
+    ).replace(tzinfo=None)
+    db.add(
+        AdminSession(
+            admin_user_id=admin_user.id,
+            token_hash=token_digest(token),
+            expires_at=expires_at,
+        )
+    )
+    db.commit()
+    return token
+
+
 def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def get_current_admin(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> AdminUser:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=401,
+            detail="Admin bearer authentication is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    session = db.query(AdminSession).filter(
+        AdminSession.token_hash == token_digest(credentials.credentials)
+    ).first()
+    if session is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired admin session",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if session.expires_at <= now:
+        db.delete(session)
+        db.commit()
+        raise HTTPException(
+            status_code=401,
+            detail="Admin session has expired",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    admin_user = db.query(AdminUser).filter(
+        AdminUser.id == session.admin_user_id,
+        AdminUser.is_active.is_(True),
+    ).first()
+    if admin_user is None:
+        db.delete(session)
+        db.commit()
+        raise HTTPException(
+            status_code=401,
+            detail="Admin account is unavailable",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return admin_user
+
+
+def require_admin_access(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+    db: Session = Depends(get_db),
+) -> None:
+    if credentials is not None:
+        get_current_admin(credentials, db)
+        return
+    require_admin_key(admin_key)
 
 
 def get_current_organization(

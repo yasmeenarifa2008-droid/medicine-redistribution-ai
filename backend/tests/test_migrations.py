@@ -11,6 +11,7 @@ from app.migrations import (
     migrate_medicine_reserved_quantity,
     migrate_open_redistribution_requests,
     migrate_organization_auth_columns,
+    migrate_organization_coordinates,
 )
 
 
@@ -89,6 +90,56 @@ class OrganizationMigrationTests(unittest.TestCase):
             self.assertEqual(foreign_keys[0][2], "organizations")
             self.assertEqual(violations, [])
             self.assertIn("password_hash", columns)
+
+    def test_adds_organization_coordinates_without_replacing_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database_path = Path(directory) / "coordinates.db"
+            connection = sqlite3.connect(database_path)
+            connection.execute(
+                """
+                CREATE TABLE organizations (
+                    id INTEGER PRIMARY KEY,
+                    name VARCHAR(150) NOT NULL,
+                    organization_type VARCHAR(50) NOT NULL,
+                    location VARCHAR(150) NOT NULL,
+                    contact_email VARCHAR(150),
+                    is_verified BOOLEAN,
+                    is_active BOOLEAN
+                )
+                """
+            )
+            connection.execute(
+                "INSERT INTO organizations VALUES "
+                "(9, 'Saved Hospital', 'hospital', 'Old Address', "
+                "'saved@example.test', 1, 1)"
+            )
+            connection.commit()
+            connection.close()
+
+            engine = create_engine(f"sqlite:///{database_path}")
+            migrate_organization_coordinates(engine)
+            migrate_organization_coordinates(engine)
+
+            connection = sqlite3.connect(database_path)
+            columns = {
+                row[1]
+                for row in connection.execute(
+                    "PRAGMA table_info(organizations)"
+                ).fetchall()
+            }
+            organization = connection.execute(
+                "SELECT id, name, location, is_verified "
+                "FROM organizations WHERE id = 9"
+            ).fetchone()
+            connection.close()
+            engine.dispose()
+
+            self.assertEqual(
+                organization,
+                (9, "Saved Hospital", "Old Address", 1),
+            )
+            self.assertIn("latitude", columns)
+            self.assertIn("longitude", columns)
 
     def test_adds_auth_columns_to_current_organization_table(self):
         with tempfile.TemporaryDirectory() as directory:

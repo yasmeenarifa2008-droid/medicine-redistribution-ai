@@ -4,11 +4,21 @@ import {
   getConsumptionRecords,
   getExpiryAlerts,
   getInventory,
+  getOpenAiStatus,
   getOpenRedistributionRequests,
   getRedistributionRequests,
   getSurplus,
+  sendOpenAiChat,
   getTransfers,
 } from "../services/api";
+
+const CHAT_LANGUAGES = [
+  { code: "en", name: "English", speechCode: "en-IN" },
+  { code: "hi", name: "Hindi", speechCode: "hi-IN" },
+  { code: "te", name: "Telugu", speechCode: "te-IN" },
+  { code: "ur", name: "Urdu", speechCode: "ur-PK" },
+  { code: "ta", name: "Tamil", speechCode: "ta-IN" },
+];
 
 const QUICK_QUESTIONS = [
   "Summarize my inventory",
@@ -264,9 +274,22 @@ function AIAssistant({ organization }) {
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [openAiMessages, setOpenAiMessages] = useState([]);
+  const [openAiQuestion, setOpenAiQuestion] = useState("");
+  const [openAiLanguage, setOpenAiLanguage] = useState("en");
+  const [openAiConfigured, setOpenAiConfigured] = useState(null);
+  const [openAiConfigError, setOpenAiConfigError] = useState("");
+  const [openAiBusy, setOpenAiBusy] = useState(false);
+  const [openAiError, setOpenAiError] = useState("");
+  const [voiceError, setVoiceError] = useState("");
+  const [voiceListening, setVoiceListening] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const messageEndRef = useRef(null);
+  const openAiEndRef = useRef(null);
+  const speechRecognitionRef = useRef(null);
   const nextMessageId = useRef(2);
+  const speechSupported = typeof window !== "undefined" &&
+    Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
   useEffect(() => {
     let active = true;
@@ -382,6 +405,26 @@ function AIAssistant({ organization }) {
     messageEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  useEffect(() => {
+    let active = true;
+    getOpenAiStatus()
+      .then((status) => {
+        if (active) setOpenAiConfigured(status.configured);
+      })
+      .catch((statusError) => {
+        if (active) setOpenAiConfigError(statusError.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    openAiEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [openAiMessages]);
+
+  useEffect(() => () => speechRecognitionRef.current?.abort(), []);
+
   const data = {
     organizationName: organization?.name || "your organization",
     inventory,
@@ -425,6 +468,89 @@ function AIAssistant({ organization }) {
     askQuestion(question);
   };
 
+  const handleOpenAiSubmit = async (event) => {
+    event.preventDefault();
+    const questionText = openAiQuestion.trim();
+    if (!questionText || openAiBusy) return;
+
+    const conversation = [
+      ...openAiMessages,
+      { role: "user", content: questionText },
+    ].slice(-10);
+    setOpenAiBusy(true);
+    setOpenAiError("");
+    try {
+      const result = await sendOpenAiChat(conversation, openAiLanguage);
+      setOpenAiMessages([
+        ...conversation,
+        { role: "assistant", content: result.answer },
+      ]);
+      setOpenAiQuestion("");
+    } catch (requestError) {
+      setOpenAiError(requestError.message);
+    } finally {
+      setOpenAiBusy(false);
+    }
+  };
+
+  const handleVoiceInput = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setVoiceError("Voice input is not supported in this browser. You can type instead.");
+      return;
+    }
+
+    const selectedLanguage = CHAT_LANGUAGES.find(
+      (language) => language.code === openAiLanguage
+    );
+    const recognition = new SpeechRecognition();
+    recognition.lang = selectedLanguage.speechCode;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript?.trim() || "";
+      if (transcript) {
+        setOpenAiQuestion((current) =>
+          `${current}${current.trim() ? " " : ""}${transcript}`.slice(0, 2000)
+        );
+      }
+      setVoiceError("");
+    };
+    recognition.onerror = (event) => {
+      setVoiceError(
+        event.error === "not-allowed"
+          ? "Microphone permission was denied. Allow microphone access or type instead."
+          : `Voice input failed (${event.error}). You can type instead.`
+      );
+    };
+    recognition.onend = () => {
+      setVoiceListening(false);
+      speechRecognitionRef.current = null;
+    };
+
+    try {
+      speechRecognitionRef.current = recognition;
+      recognition.start();
+      setVoiceListening(true);
+      setVoiceError("");
+    } catch {
+      speechRecognitionRef.current = null;
+      setVoiceListening(false);
+      setVoiceError("Could not start voice input. Check microphone permissions or type instead.");
+    }
+  };
+
+  const stopVoiceInput = () => {
+    speechRecognitionRef.current?.stop();
+    setVoiceListening(false);
+  };
+
+  const clearOpenAiChat = () => {
+    setOpenAiMessages([]);
+    setOpenAiError("");
+    setOpenAiQuestion("");
+  };
+
   const resetChat = () => {
     setMessages([
       {
@@ -454,13 +580,135 @@ function AIAssistant({ organization }) {
       <div className="ai-chat-note">
         <span className="ai-demo-badge">DEMO</span>
         <span>
-          Uses data loaded from MedConnect in this browser session. Questions
-          are not sent to an external AI service.
+          The standard chat searches your loaded MedConnect data locally.
+          Its questions are not sent to an external AI service.
         </span>
         <span className={`ai-data-status ${error ? "offline" : loading ? "loading" : ""}`}>
           {error ? "Data unavailable" : loading ? "Loading" : "Data ready"}
         </span>
       </div>
+
+      <section className="ai-openai-demo" aria-labelledby="ai-openai-demo-title">
+        <div>
+          <div className="ai-openai-heading">
+            <div>
+              <h3 id="ai-openai-demo-title">OpenAI multilingual chat</h3>
+              <p>
+                Chat history and your current message are sent to OpenAI. MedConnect
+                inventory, account, and organization records are not included.
+                Do not enter patient or other sensitive information.
+              </p>
+            </div>
+            <button
+              className="btn btn-sm btn-outline-secondary"
+              type="button"
+              onClick={clearOpenAiChat}
+              disabled={openAiBusy || openAiMessages.length === 0}
+            >
+              Clear AI chat
+            </button>
+          </div>
+          <p className="ai-voice-privacy">
+            Microphone speech is processed by your browser&apos;s speech service;
+            only its transcript is sent to this app and OpenAI. OpenAI API data
+            is not used for training by default, but may be retained for abuse monitoring.
+          </p>
+        </div>
+        <div className="ai-openai-controls">
+          <label htmlFor="ai-openai-language">Reply and speech language</label>
+          <select
+            id="ai-openai-language"
+            value={openAiLanguage}
+            onChange={(event) => setOpenAiLanguage(event.target.value)}
+            disabled={openAiBusy || voiceListening}
+          >
+            {CHAT_LANGUAGES.map((language) => (
+              <option key={language.code} value={language.code}>
+                {language.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {openAiConfigError ? (
+          <div className="alert alert-danger mb-0" role="alert">
+            Could not check OpenAI configuration: {openAiConfigError}
+          </div>
+        ) : openAiConfigured === false ? (
+          <div className="alert alert-warning mb-0" role="status">
+            OpenAI is not configured. Add OPENAI_API_KEY to backend/.env and restart the backend.
+          </div>
+        ) : openAiConfigured === null ? (
+          <p className="ai-openai-thinking" role="status">Checking OpenAI configuration...</p>
+        ) : (
+          <p className="ai-openai-thinking" role="status">OpenAI key is configured.</p>
+        )}
+        <div className="ai-openai-messages" aria-live="polite">
+          {openAiMessages.length === 0 ? (
+            <p className="ai-openai-empty">
+              Start a conversation. This assistant does not see your MedConnect records.
+            </p>
+          ) : (
+            openAiMessages.map((message, index) => (
+              <div
+                className={`ai-chat-message ${message.role}`}
+                key={`${index}-${message.role}`}
+              >
+                <span className="ai-chat-avatar">
+                  {message.role === "assistant" ? "AI" : "You"}
+                </span>
+                <p>{message.content}</p>
+              </div>
+            ))
+          )}
+          {openAiBusy && <p className="ai-openai-thinking">AI is thinking...</p>}
+          <div ref={openAiEndRef} />
+        </div>
+        {openAiError && (
+          <div className="alert alert-danger mb-0" role="alert">{openAiError}</div>
+        )}
+        {voiceError && (
+          <div className="alert alert-warning mb-0" role="status">{voiceError}</div>
+        )}
+        <form className="ai-openai-chat-form" onSubmit={handleOpenAiSubmit}>
+          <label className="visually-hidden" htmlFor="ai-openai-question">
+            Message the OpenAI assistant
+          </label>
+          <input
+            id="ai-openai-question"
+            type="text"
+            value={openAiQuestion}
+            onChange={(event) => setOpenAiQuestion(event.target.value)}
+            placeholder="Type a message in your selected language..."
+            autoComplete="off"
+            maxLength={2000}
+            disabled={openAiBusy}
+          />
+          <button
+            className="btn btn-outline-success"
+            type="button"
+            onClick={voiceListening ? stopVoiceInput : handleVoiceInput}
+            disabled={!speechSupported || openAiBusy}
+            aria-pressed={voiceListening}
+            title={!speechSupported ? "Voice input is unavailable in this browser" : ""}
+          >
+            {voiceListening ? "Stop mic" : "Mic"}
+          </button>
+          <button
+            className="btn btn-success"
+            type="submit"
+            disabled={!openAiQuestion.trim() || openAiBusy || openAiConfigured !== true}
+          >
+            {openAiBusy
+              ? "Sending..."
+              : openAiConfigured === false ? "API key required" : "Send"}
+          </button>
+        </form>
+        {!speechSupported && (
+          <p className="ai-voice-privacy">
+            Voice input is unavailable in this browser. You can still type messages.
+          </p>
+        )}
+      </section>
 
       {error && <div className="alert alert-danger" role="alert">{error}</div>}
 

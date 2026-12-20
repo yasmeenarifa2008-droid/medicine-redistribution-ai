@@ -98,12 +98,12 @@ function Register() {
         </div>
 
         <div className="auth-brand-content">
-          <h1>Join the Healthcare Network.</h1>
+          <h1>Join the Medicine Sharing Network.</h1>
 
           <p>
-            Connect with authorized healthcare organizations
-            to improve medicine inventory utilization and
-            reduce avoidable wastage.
+            Connect pharmacies, NGOs, healthcare centers, and hospitals with
+            pharmacies to improve medicine inventory utilization and reduce
+            avoidable wastage.
           </p>
         </div>
 
@@ -123,7 +123,8 @@ function Register() {
             <h2>Register your organization</h2>
 
             <p>
-              Create an account for your healthcare organization.
+              Create an account for a pharmacy, NGO, healthcare center, or
+              hospital with a pharmacy.
             </p>
           </div>
 
@@ -170,9 +171,10 @@ function Register() {
                 required
               >
                 <option value="">Select organization type</option>
-                <option value="Hospital">Hospital</option>
+                <option value="Hospital with Pharmacy">Hospital with Pharmacy</option>
                 <option value="Pharmacy">Pharmacy</option>
                 <option value="NGO">NGO</option>
+                <option value="Healthcare Center">Healthcare Center</option>
               </select>
             </div>
 
@@ -267,7 +269,8 @@ function Register() {
               <p>
                 You can sign in as soon as registration is complete.
                 Administrator verification is still required before your
-                organization can participate in redistribution.
+                organization can participate in redistribution. After signing
+                in, submit certificates and map coordinates from Organization Profile.
               </p>
             </div>
 
