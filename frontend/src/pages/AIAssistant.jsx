@@ -21,11 +21,25 @@ const QUICK_QUESTIONS = [
   "Show my requests",
 ];
 
-const AI_SUGGESTIONS = [
+const PHARMACY_AI_SUGGESTIONS = [
+  "How does partial fulfilment work?",
+  "How do I bulk import CSV or XLSX inventory?",
+  "How do I search the public medicine catalogue?",
+  "How do I track an incoming medicine transfer?",
+];
+
+const HOSPITAL_AI_SUGGESTIONS = [
+  "How do I create an oxygen cylinder request?",
+  "How do hospitals coordinate blood bank requests?",
+  "How does emergency specialist coordination work?",
+  "How do I track an oxygen transfer?",
+];
+
+const GENERAL_AI_SUGGESTIONS = [
   "How does partial fulfilment work?",
   "How do hospitals coordinate blood bank requests?",
   "How does emergency specialist coordination work?",
-  "How do I bulk import CSV or XLSX inventory?",
+  "How do I change my preferred language?",
 ];
 
 function normalizeText(value) {
@@ -71,8 +85,20 @@ function buildLocalAnswer(question, data, analysis) {
   return "Ask about inventory summary, expiry alerts, demand forecast, partner offers, or requests.";
 }
 
+function formatFriendlyAiError(message) {
+  const raw = String(message || "");
+  if (/404|not found/i.test(raw)) {
+    return "The AI service endpoint or configured Gemini model could not be reached. Confirm the backend server has been restarted with the latest GEMINI_MODEL setting.";
+  }
+  if (/502|503|504/.test(raw)) {
+    return "The AI assistant is temporarily unavailable. Please try again shortly.";
+  }
+  return raw || "Unable to reach the AI assistant right now.";
+}
+
 function AIAssistant({ organization }) {
   const { language, setLanguage, languages, t } = useI18n();
+  const isPharmacy = (organization?.role || "PHARMACY").toUpperCase() === "PHARMACY";
   const [inventory, setInventory] = useState([]);
   const [expiryAlerts, setExpiryAlerts] = useState([]);
   const [surplusAnalysis, setSurplusAnalysis] = useState([]);
@@ -108,7 +134,7 @@ function AIAssistant({ organization }) {
 
   useEffect(() => {
     let active = true;
-    if (!organization?.id) {
+    if (!organization?.id || !isPharmacy) {
       return () => {
         active = false;
       };
@@ -143,7 +169,7 @@ function AIAssistant({ organization }) {
     return () => {
       active = false;
     };
-  }, [organization?.id]);
+  }, [organization?.id, isPharmacy]);
 
   useEffect(() => {
     let active = true;
@@ -223,7 +249,7 @@ function AIAssistant({ organization }) {
       ]);
       setAiInput("");
     } catch (err) {
-      setAiError(err.message);
+      setAiError(formatFriendlyAiError(err.message));
       setLastFailedInput(text);
     } finally {
       setAiBusy(false);
@@ -321,7 +347,12 @@ function AIAssistant({ organization }) {
         </div>
         <div className="card-body">
           <div className="mb-2 d-flex flex-wrap gap-1">
-            {AI_SUGGESTIONS.map((s) => (
+            {(isPharmacy
+              ? PHARMACY_AI_SUGGESTIONS
+              : (organization?.role || "").toUpperCase() === "HOSPITAL"
+                ? HOSPITAL_AI_SUGGESTIONS
+                : GENERAL_AI_SUGGESTIONS
+            ).map((s) => (
               <button
                 key={s}
                 type="button"
@@ -389,8 +420,9 @@ function AIAssistant({ organization }) {
         </div>
       </section>
 
-      {dataError && <div className="alert alert-danger py-2">{dataError}</div>}
+      {isPharmacy && dataError && <div className="alert alert-danger py-2">{dataError}</div>}
 
+      {isPharmacy && (
       <section className="ai-chat-panel" aria-label="MedConnect local data search">
         <div className="ai-chat-toolbar">
           <div>
@@ -419,6 +451,7 @@ function AIAssistant({ organization }) {
           <button className="primary-btn" type="submit" disabled={!localQuery.trim()}>Search</button>
         </form>
       </section>
+      )}
     </div>
   );
 }

@@ -11,7 +11,6 @@ function getMenuItemsForRole(role, t) {
       { name: "Organizations", label: t("nav.organizations"), icon: "⌂" },
       { name: "Organization Profile", label: t("nav.profile"), icon: "◎" },
       { name: "AI Insights", label: t("nav.ai"), icon: "✦" },
-      { name: "Reports", label: t("nav.reports"), icon: "▥" },
     ];
   }
 

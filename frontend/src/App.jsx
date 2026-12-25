@@ -120,7 +120,6 @@ function MainLayout() {
       />
     ),
     "AI Insights": <AIAssistant organization={organization} />,
-    Reports: <Reports organization={organization} />,
   };
 
   let rolePages;
@@ -133,11 +132,13 @@ function MainLayout() {
     rolePages = {
       "Blood Bank": <BloodBankDashboard organization={organization} />,
       ...commonPages,
+      Reports: <Reports organization={organization} />,
     };
   } else if (role === "NGO") {
     rolePages = {
       "NGO Hub": <NgoDashboard organization={organization} />,
       ...commonPages,
+      Reports: <Reports organization={organization} />,
     };
   } else {
     rolePages = {
@@ -147,6 +148,7 @@ function MainLayout() {
       "Demand Forecasting": <Forecast organization={organization} />,
       Redistribution: <Redistribution organization={organization} />,
       ...commonPages,
+      Reports: <Reports organization={organization} />,
     };
   }
 

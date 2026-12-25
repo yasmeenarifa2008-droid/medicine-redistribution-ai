@@ -128,6 +128,11 @@ def call_gemini(
     except HTTPError as error:
         if error.code in (400, 401, 403):
             detail = "Gemini API rejected the request or API key. Verify GEMINI_API_KEY and GEMINI_MODEL."
+        elif error.code == 404:
+            detail = (
+                f"Configured Gemini model '{model}' was not found or is unavailable. "
+                "Verify GEMINI_MODEL in backend/.env and restart the backend server."
+            )
         elif error.code == 429:
             detail = "Gemini API rate or quota limit reached. Try again later or check your quota."
         else:
