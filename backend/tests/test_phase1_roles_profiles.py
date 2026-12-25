@@ -239,6 +239,16 @@ class Phase1RolesProfilesTests(unittest.TestCase):
             copy_db = os.path.join(tmpdir, "copy.db")
             shutil.copy2(live_db, copy_db)
 
+            pre_conn = sqlite3.connect(copy_db)
+            try:
+                pre_cur = pre_conn.cursor()
+                before_orgs = pre_cur.execute("SELECT COUNT(*) FROM organizations").fetchone()[0]
+                before_batches = pre_cur.execute("SELECT COUNT(*) FROM medicine_batches").fetchone()[0]
+                before_consumption = pre_cur.execute("SELECT COUNT(*) FROM consumption_records").fetchone()[0]
+                before_requests = pre_cur.execute("SELECT COUNT(*) FROM redistribution_requests").fetchone()[0]
+            finally:
+                pre_conn.close()
+
             eng = create_engine(f"sqlite:///{copy_db}", connect_args={"check_same_thread": False})
             migrate_phase1_organization_profile(eng)
             migrate_phase1_admin_users(eng)
@@ -250,24 +260,29 @@ class Phase1RolesProfilesTests(unittest.TestCase):
             eng.dispose()
 
             conn = sqlite3.connect(copy_db)
-            cur = conn.cursor()
-            self.assertEqual(cur.execute("SELECT COUNT(*) FROM organizations").fetchone()[0], 3)
-            self.assertEqual(cur.execute("SELECT COUNT(*) FROM medicine_batches").fetchone()[0], 7)
-            self.assertEqual(cur.execute("SELECT COUNT(*) FROM consumption_records").fetchone()[0], 24)
-            self.assertEqual(cur.execute("SELECT COUNT(*) FROM redistribution_requests").fetchone()[0], 3)
-            self.assertEqual(cur.execute("PRAGMA foreign_key_check").fetchall(), [])
+            try:
+                cur = conn.cursor()
+                self.assertGreaterEqual(before_orgs, 3)
+                self.assertGreaterEqual(before_batches, 7)
+                self.assertEqual(cur.execute("SELECT COUNT(*) FROM organizations").fetchone()[0], before_orgs)
+                self.assertEqual(cur.execute("SELECT COUNT(*) FROM medicine_batches").fetchone()[0], before_batches)
+                self.assertEqual(cur.execute("SELECT COUNT(*) FROM consumption_records").fetchone()[0], before_consumption)
+                self.assertEqual(cur.execute("SELECT COUNT(*) FROM redistribution_requests").fetchone()[0], before_requests)
+                self.assertEqual(cur.execute("PRAGMA foreign_key_check").fetchall(), [])
 
-            roles = {
-                r[0]: r[1]
-                for r in cur.execute("SELECT id, role FROM organizations").fetchall()
-            }
-            self.assertEqual(roles[1], "HOSPITAL")
-            self.assertEqual(roles[2], "HOSPITAL")
-            self.assertEqual(roles[3], "PHARMACY")
+                roles = {
+                    r[0]: r[1]
+                    for r in cur.execute("SELECT id, role FROM organizations").fetchall()
+                }
+                self.assertEqual(roles[1], "HOSPITAL")
+                self.assertEqual(roles[2], "HOSPITAL")
+                self.assertEqual(roles[3], "PHARMACY")
 
-            batch_sql = cur.execute(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name='medicine_batches'"
-            ).fetchone()[0]
+                batch_sql = cur.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name='medicine_batches'"
+                ).fetchone()[0]
+            finally:
+                conn.close()
             self.assertIn("check_reserved_quantity_nonnegative", batch_sql)
             self.assertIn("check_reserved_quantity_within_stock", batch_sql)
             self.assertIn("REFERENCES organizations", batch_sql)

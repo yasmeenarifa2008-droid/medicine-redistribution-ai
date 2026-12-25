@@ -24,6 +24,7 @@ import OrganizationProfile from "./pages/OrganizationProfile";
 import HospitalDashboard from "./pages/HospitalDashboard";
 import BloodBankDashboard from "./pages/BloodBankDashboard";
 import NgoDashboard from "./pages/NgoDashboard";
+import OrganizationMessages from "./pages/OrganizationMessages";
 import SpecialistPortal from "./pages/SpecialistPortal";
 import { I18nProvider } from "./i18n/I18nContext";
 import { getCurrentOrganization, logoutOrganization } from "./services/api";
@@ -90,6 +91,12 @@ function MainLayout() {
   });
   const role = (organization?.role || "PHARMACY").toUpperCase();
   const [activePage, setActivePage] = useState(() => defaultPageForRole(role));
+  const [pendingChatContext, setPendingChatContext] = useState(null);
+
+  const handleOpenConversation = (context) => {
+    setPendingChatContext(context || null);
+    setActivePage("Organization Messages");
+  };
 
   const handleOrganizationUpdated = (updatedOrg) => {
     if (!updatedOrg) return;
@@ -112,7 +119,19 @@ function MainLayout() {
   };
 
   const commonPages = {
-    Organizations: <Organizations organization={organization} />,
+    "Organization Messages": (
+      <OrganizationMessages
+        organization={organization}
+        initialContext={pendingChatContext}
+        onContextConsumed={() => setPendingChatContext(null)}
+      />
+    ),
+    Organizations: (
+      <Organizations
+        organization={organization}
+        onOpenConversation={handleOpenConversation}
+      />
+    ),
     "Organization Profile": (
       <OrganizationProfile
         organization={organization}
@@ -125,20 +144,23 @@ function MainLayout() {
   let rolePages;
   if (role === "HOSPITAL") {
     rolePages = {
-      "Hospital Coordination": <HospitalDashboard organization={organization} />,
+      "Hospital Coordination": (
+        <HospitalDashboard
+          organization={organization}
+          onOpenConversation={handleOpenConversation}
+        />
+      ),
       ...commonPages,
     };
   } else if (role === "BLOOD_BANK") {
     rolePages = {
       "Blood Bank": <BloodBankDashboard organization={organization} />,
       ...commonPages,
-      Reports: <Reports organization={organization} />,
     };
   } else if (role === "NGO") {
     rolePages = {
       "NGO Hub": <NgoDashboard organization={organization} />,
       ...commonPages,
-      Reports: <Reports organization={organization} />,
     };
   } else {
     rolePages = {
@@ -146,7 +168,12 @@ function MainLayout() {
       Inventory: <Inventory organization={organization} />,
       "Expiry Alerts": <ExpiryAlerts organization={organization} />,
       "Demand Forecasting": <Forecast organization={organization} />,
-      Redistribution: <Redistribution organization={organization} />,
+      Redistribution: (
+        <Redistribution
+          organization={organization}
+          onOpenConversation={handleOpenConversation}
+        />
+      ),
       ...commonPages,
       Reports: <Reports organization={organization} />,
     };

@@ -27,7 +27,7 @@ function statusBadgeClass(status) {
   return "bg-info text-dark";
 }
 
-function RedistributionV2Panel({ organization }) {
+function RedistributionV2Panel({ organization, onOpenConversation }) {
   const [tab, setTab] = useState("open");
   const [openReqs, setOpenReqs] = useState([]);
   const [myReqs, setMyReqs] = useState([]);
@@ -648,6 +648,23 @@ function RedistributionV2Panel({ organization }) {
                               </button>
                             )}
                             <button type="button" className="btn btn-sm btn-outline-info" onClick={() => setActiveThreadId(a.request_id)}>Chat</button>
+                            {onOpenConversation && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-success"
+                                onClick={() =>
+                                  onOpenConversation({
+                                    recipientOrgId: isRequester
+                                      ? a.offering_organization_id
+                                      : a.requesting_organization_id,
+                                    linkedEntityType: "request",
+                                    linkedEntityId: a.request_id,
+                                  })
+                                }
+                              >
+                                Message Org
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -692,9 +709,29 @@ function RedistributionV2Panel({ organization }) {
                       </td>
                       <td><span className={`badge ${statusBadgeClass(t.status)}`}>{t.status}</span></td>
                       <td>
-                        <button type="button" className="btn btn-sm btn-success" onClick={() => setTrackedTransferId(t.id)}>
-                          Open Live Tracking
-                        </button>
+                        <div className="d-flex gap-1 flex-wrap">
+                          <button type="button" className="btn btn-sm btn-success" onClick={() => setTrackedTransferId(t.id)}>
+                            Open Live Tracking
+                          </button>
+                          {onOpenConversation && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-success"
+                              onClick={() =>
+                                onOpenConversation({
+                                  recipientOrgId:
+                                    t.sender_organization_id === organization?.id
+                                      ? t.recipient_organization_id
+                                      : t.sender_organization_id,
+                                  linkedEntityType: "request",
+                                  linkedEntityId: t.request_id,
+                                })
+                              }
+                            >
+                              Message Org
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))

@@ -24,6 +24,7 @@ export const TRANSLATIONS = {
     "nav.bloodBank": "Blood Bank",
     "nav.ngo": "NGO Hub",
     "nav.ai": "AI Insights",
+    "nav.messages": "Organization Messages",
     "nav.reports": "Reports",
     "auth.signOut": "Sign out",
     "status.verified": "Verified",

@@ -8,6 +8,7 @@ function getMenuItemsForRole(role, t) {
   if (normalized === "HOSPITAL") {
     return [
       { name: "Hospital Coordination", label: t("nav.hospital"), icon: "✚" },
+      { name: "Organization Messages", label: t("nav.messages"), icon: "💬" },
       { name: "Organizations", label: t("nav.organizations"), icon: "⌂" },
       { name: "Organization Profile", label: t("nav.profile"), icon: "◎" },
       { name: "AI Insights", label: t("nav.ai"), icon: "✦" },
@@ -17,20 +18,20 @@ function getMenuItemsForRole(role, t) {
   if (normalized === "BLOOD_BANK") {
     return [
       { name: "Blood Bank", label: t("nav.bloodBank"), icon: "🩸" },
+      { name: "Organization Messages", label: t("nav.messages"), icon: "💬" },
       { name: "Organizations", label: t("nav.organizations"), icon: "⌂" },
       { name: "Organization Profile", label: t("nav.profile"), icon: "◎" },
       { name: "AI Insights", label: t("nav.ai"), icon: "✦" },
-      { name: "Reports", label: t("nav.reports"), icon: "▥" },
     ];
   }
 
   if (normalized === "NGO") {
     return [
       { name: "NGO Hub", label: t("nav.ngo"), icon: "🤝" },
+      { name: "Organization Messages", label: t("nav.messages"), icon: "💬" },
       { name: "Organizations", label: t("nav.organizations"), icon: "⌂" },
       { name: "Organization Profile", label: t("nav.profile"), icon: "◎" },
       { name: "AI Insights", label: t("nav.ai"), icon: "✦" },
-      { name: "Reports", label: t("nav.reports"), icon: "▥" },
     ];
   }
 
@@ -41,6 +42,7 @@ function getMenuItemsForRole(role, t) {
     { name: "Expiry Alerts", label: t("nav.expiry"), icon: "◷" },
     { name: "Demand Forecasting", label: t("nav.forecast"), icon: "↗" },
     { name: "Redistribution", label: t("nav.redistribution"), icon: "⇄" },
+    { name: "Organization Messages", label: t("nav.messages"), icon: "💬" },
     { name: "Organizations", label: t("nav.organizations"), icon: "⌂" },
     { name: "Organization Profile", label: t("nav.profile"), icon: "◎" },
     { name: "AI Insights", label: t("nav.ai"), icon: "✦" },

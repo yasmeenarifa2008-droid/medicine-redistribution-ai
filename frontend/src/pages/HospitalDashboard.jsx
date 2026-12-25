@@ -22,7 +22,7 @@ const COMPONENTS = [
   "CRYOPRECIPITATE",
 ];
 
-function HospitalDashboard({ organization }) {
+function HospitalDashboard({ organization, onOpenConversation }) {
   const [tab, setTab] = useState("blood");
   const [bloodAvail, setBloodAvail] = useState([]);
   const [bloodReqs, setBloodReqs] = useState([]);
@@ -490,7 +490,7 @@ function HospitalDashboard({ organization }) {
         </section>
       )}
       {tab === "oxygen" && organization?.role === "HOSPITAL" && (
-        <OxygenExchangePanel organization={organization} />
+        <OxygenExchangePanel organization={organization} onOpenConversation={onOpenConversation} />
       )}
     </div>
   );

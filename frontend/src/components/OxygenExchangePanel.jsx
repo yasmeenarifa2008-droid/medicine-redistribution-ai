@@ -516,7 +516,7 @@ function OxygenTransferModal({ transfer, request, currentOrg, onClose, onUpdated
   );
 }
 
-function OxygenExchangePanel({ organization }) {
+function OxygenExchangePanel({ organization, onOpenConversation }) {
   const [subTab, setSubTab] = useState("requests");
   const [myAvail, setMyAvail] = useState([]);
   const [nearbyAvail, setNearbyAvail] = useState([]);
@@ -1500,6 +1500,23 @@ function OxygenExchangePanel({ organization }) {
                               Track #{o.transfer_id}
                             </button>
                           )}
+                          {onOpenConversation && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-success py-0"
+                              onClick={() =>
+                                onOpenConversation({
+                                  recipientOrgId: incoming
+                                    ? o.supplying_hospital_id
+                                    : o.requesting_hospital_id,
+                                  linkedEntityType: "oxygen_request",
+                                  linkedEntityId: o.request_id,
+                                })
+                              }
+                            >
+                              Message Hospital
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1581,7 +1598,7 @@ function OxygenExchangePanel({ organization }) {
                       <td>
                         <span className={`badge ${statusBadgeClass(t.status)}`}>{t.status}</span>
                       </td>
-                      <td>
+                      <td className="d-flex gap-1">
                         <button
                           type="button"
                           className="btn btn-sm btn-outline-primary py-0"
@@ -1589,6 +1606,24 @@ function OxygenExchangePanel({ organization }) {
                         >
                           Timeline / Actions
                         </button>
+                        {onOpenConversation && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-success py-0"
+                            onClick={() =>
+                              onOpenConversation({
+                                recipientOrgId:
+                                  t.supplying_hospital_id === organization?.id
+                                    ? t.requesting_hospital_id
+                                    : t.supplying_hospital_id,
+                                linkedEntityType: "oxygen_request",
+                                linkedEntityId: t.request_id,
+                              })
+                            }
+                          >
+                            Message Hospital
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))

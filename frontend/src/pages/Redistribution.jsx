@@ -29,7 +29,7 @@ function getRemainingOfferedQuantity(batch) {
   );
 }
 
-function Redistribution({ organization }) {
+function Redistribution({ organization, onOpenConversation }) {
   const [availableBatches, setAvailableBatches] = useState([]);
   const [ownBatches, setOwnBatches] = useState([]);
   const [organizations, setOrganizations] = useState([]);
@@ -308,7 +308,7 @@ function Redistribution({ organization }) {
       {error && <div className="alert alert-danger" role="alert">{error}</div>}
       {notice && <div className="alert alert-info" role="status">{notice}</div>}
 
-      <RedistributionV2Panel organization={organization} />
+      <RedistributionV2Panel organization={organization} onOpenConversation={onOpenConversation} />
 
       <div className="redistribution-stats">
         <div className="redistribution-stat">

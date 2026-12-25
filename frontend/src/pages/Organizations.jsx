@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getOrganizations } from "../services/api";
 
-function Organizations() {
+function Organizations({ organization, onOpenConversation }) {
   const [organizations, setOrganizations] = useState([]);
   const [search, setSearch] = useState("");
   const [role, setRole] = useState("");
@@ -115,11 +115,12 @@ function Organizations() {
                 <th>Last Inventory Update</th>
                 <th>Contact Details</th>
                 <th>Status</th>
+                <th>Message</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="7" className="text-center">Loading organizations...</td></tr>
+                <tr><td colSpan="8" className="text-center">Loading organizations...</td></tr>
               ) : organizations.length ? (
                 organizations.map((org) => (
                   <tr key={org.id}>
@@ -158,10 +159,21 @@ function Organizations() {
                       )}
                     </td>
                     <td><span className="organization-authorized">Verified</span></td>
+                    <td>
+                      {onOpenConversation && org.id !== organization?.id ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-success py-0"
+                          onClick={() => onOpenConversation({ recipientOrgId: org.id })}
+                        >
+                          Message
+                        </button>
+                      ) : "—"}
+                    </td>
                   </tr>
                 ))
               ) : (
-                <tr><td colSpan="7" className="text-center">No verified organizations match your filters.</td></tr>
+                <tr><td colSpan="8" className="text-center">No verified organizations match your filters.</td></tr>
               )}
             </tbody>
           </table>

@@ -26,7 +26,12 @@ from app.models.admin import AdminSession, AdminUser  # noqa: E402, F401
 from app.models.agent import AgentActivityLog  # noqa: E402, F401
 from app.models.audit_log import AuditLog  # noqa: E402, F401
 from app.models.auth_session import AuthSession  # noqa: E402, F401
-from app.models.communication import Notification, RequestMessage  # noqa: E402, F401
+from app.models.communication import (  # noqa: E402, F401
+    Notification,
+    OrganizationConversation,
+    OrganizationMessage,
+    RequestMessage,
+)
 from app.models.consumption import ConsumptionRecord  # noqa: E402, F401
 from app.models.coordination import (  # noqa: E402, F401
     BloodAvailability,

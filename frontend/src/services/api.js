@@ -792,6 +792,47 @@ export function sendOxygenMessage(requestId, payload) {
   });
 }
 
+// --- Central Organization-to-Organization Messaging Workspace ---
+export function getMessagingDirectory(params = {}) {
+  const clean = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v).trim() !== "") {
+      clean.set(k, String(v).trim());
+    }
+  });
+  const q = clean.toString();
+  return apiRequest(`/api/messages/directory${q ? `?${q}` : ""}`);
+}
+
+export function getConversations(search = "") {
+  const q = search.trim() ? `?${new URLSearchParams({ search: search.trim() })}` : "";
+  return apiRequest(`/api/messages/conversations${q}`);
+}
+
+export function createOrGetConversation(payload) {
+  return apiRequest("/api/messages/conversations", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getConversationDetail(conversationId) {
+  return apiRequest(`/api/messages/conversations/${conversationId}`);
+}
+
+export function sendConversationMessage(conversationId, body) {
+  return apiRequest(`/api/messages/conversations/${conversationId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
+}
+
+export function markConversationRead(conversationId) {
+  return apiRequest(`/api/messages/conversations/${conversationId}/read`, {
+    method: "POST",
+  });
+}
+
 export function removeBloodAvailability(recordId) {
   return apiRequest(`/api/blood-bank/availability/${recordId}`, { method: "DELETE" });
 }

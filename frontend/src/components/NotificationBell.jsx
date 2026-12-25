@@ -10,6 +10,9 @@ function resolveNotificationPage(note, role) {
   const et = (note.entity_type || "").toLowerCase();
   const ev = (note.event_type || "").toUpperCase();
 
+  if (et === "organization_conversation" || ev === "ORG_MESSAGE" || ev === "NEW_CONVERSATION") {
+    return "Organization Messages";
+  }
   if (r === "NGO" || et.startsWith("ngo") || ev.startsWith("NGO_")) return "NGO Hub";
   if (r === "BLOOD_BANK" || (et === "blood_request" && r === "BLOOD_BANK")) return "Blood Bank";
   if (r === "HOSPITAL" || et === "specialist_request" || ev.includes("SPECIALIST") || ev.includes("BLOOD_")) {
