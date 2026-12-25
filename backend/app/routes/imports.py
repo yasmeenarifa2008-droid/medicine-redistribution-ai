@@ -225,17 +225,32 @@ def download_import_errors_csv(
 @router.get("/catalogue")
 def search_medicine_catalogue(
     q: str = Query(default="", max_length=120),
+    composition: str = Query(default="", max_length=120),
+    strength: str = Query(default="", max_length=60),
+    dosage_form: str = Query(default="", max_length=60),
+    manufacturer: str = Query(default="", max_length=120),
     limit: int = Query(default=30, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     _: Organization = Depends(get_current_organization),
 ):
     query = db.query(MedicineCatalogue)
     if q.strip():
         query = query.filter(MedicineCatalogue.normalized_name.like(f"%{q.strip().casefold()}%"))
-    items = query.order_by(MedicineCatalogue.medicine_name.asc()).limit(limit).all()
+    if composition.strip():
+        query = query.filter(MedicineCatalogue.composition.ilike(f"%{composition.strip()}%"))
+    if strength.strip():
+        query = query.filter(MedicineCatalogue.strength.ilike(f"%{strength.strip()}%"))
+    if dosage_form.strip():
+        query = query.filter(MedicineCatalogue.dosage_form.ilike(f"%{dosage_form.strip()}%"))
+    if manufacturer.strip():
+        query = query.filter(MedicineCatalogue.manufacturer.ilike(f"%{manufacturer.strip()}%"))
+    total = query.count()
+    items = query.order_by(MedicineCatalogue.medicine_name.asc()).offset(offset).limit(limit).all()
     return {
         "note": "Public medicine catalogue metadata only. Does NOT indicate live pharmacy inventory.",
-        "total": len(items),
+        "total": total,
+        "returned": len(items),
         "items": [
             {
                 "id": i.id,
@@ -247,7 +262,34 @@ def search_medicine_catalogue(
                 "manufacturer": i.manufacturer,
                 "standardized_code": i.standardized_code,
                 "source_name": i.source_name,
+                "source_license": i.source_license,
+                "imported_at": i.imported_at,
             }
             for i in items
         ],
+    }
+
+
+@router.get("/catalogue/{item_id}")
+def get_catalogue_item(
+    item_id: int,
+    db: Session = Depends(get_db),
+    _: Organization = Depends(get_current_organization),
+):
+    item = db.query(MedicineCatalogue).filter(MedicineCatalogue.id == item_id).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Catalogue entry not found.")
+    return {
+        "id": item.id,
+        "medicine_name": item.medicine_name,
+        "composition": item.composition,
+        "strength": item.strength,
+        "dosage_form": item.dosage_form,
+        "packaging": item.packaging,
+        "manufacturer": item.manufacturer,
+        "standardized_code": item.standardized_code,
+        "source_name": item.source_name,
+        "source_license": item.source_license,
+        "imported_at": item.imported_at,
+        "stock_disclaimer": "Reference metadata only. Enter actual batch number, quantity, and expiry date to record inventory.",
     }

@@ -670,8 +670,126 @@ export async function downloadBulkImportTemplate(datasetType = "inventory") {
   URL.revokeObjectURL(url);
 }
 
-export function searchCatalogue(q = "") {
-  return apiRequest(`/api/imports/catalogue?${new URLSearchParams({ q })}`);
+export function searchCatalogue(paramsOrQuery = "") {
+  if (typeof paramsOrQuery === "string") {
+    return apiRequest(`/api/imports/catalogue?${new URLSearchParams({ q: paramsOrQuery })}`);
+  }
+  const clean = new URLSearchParams();
+  Object.entries(paramsOrQuery).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v).trim() !== "") {
+      clean.set(k, String(v).trim());
+    }
+  });
+  return apiRequest(`/api/imports/catalogue?${clean.toString()}`);
+}
+
+export function getCatalogueItem(itemId) {
+  return apiRequest(`/api/imports/catalogue/${itemId}`);
+}
+
+// --- Hospital Oxygen Cylinder Resource Exchange (HOSPITAL role only) ---
+export function getOxygenAvailability(params = {}) {
+  const clean = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v).trim() !== "") {
+      clean.set(k, String(v));
+    }
+  });
+  const q = clean.toString();
+  return apiRequest(`/api/oxygen/availability${q ? `?${q}` : ""}`);
+}
+
+export function publishOxygenAvailability(payload) {
+  return apiRequest("/api/oxygen/availability", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateOxygenAvailability(availabilityId, payload) {
+  return apiRequest(`/api/oxygen/availability/${availabilityId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteOxygenAvailability(availabilityId) {
+  return apiRequest(`/api/oxygen/availability/${availabilityId}`, {
+    method: "DELETE",
+  });
+}
+
+export function getOxygenRequests(scope = "all") {
+  return apiRequest(`/api/oxygen/requests?${new URLSearchParams({ scope })}`);
+}
+
+export function createOxygenRequest(payload) {
+  return apiRequest("/api/oxygen/requests", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getOxygenMatches(requestId) {
+  return apiRequest(`/api/oxygen/requests/${requestId}/matches`);
+}
+
+export function getOxygenOffers() {
+  return apiRequest("/api/oxygen/offers");
+}
+
+export function submitOxygenOffer(requestId, payload) {
+  return apiRequest(`/api/oxygen/requests/${requestId}/offers`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function acceptOxygenOffer(offerId) {
+  return apiRequest(`/api/oxygen/offers/${offerId}/accept`, {
+    method: "POST",
+  });
+}
+
+export function declineOxygenOffer(offerId) {
+  return apiRequest(`/api/oxygen/offers/${offerId}/decline`, {
+    method: "POST",
+  });
+}
+
+export function withdrawOxygenOffer(offerId) {
+  return apiRequest(`/api/oxygen/offers/${offerId}/withdraw`, {
+    method: "POST",
+  });
+}
+
+export function getOxygenTransfers() {
+  return apiRequest("/api/oxygen/transfers");
+}
+
+export function dispatchOxygenTransfer(transferId, payload) {
+  return apiRequest(`/api/oxygen/transfers/${transferId}/dispatch`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function confirmOxygenReceipt(transferId, payload) {
+  return apiRequest(`/api/oxygen/transfers/${transferId}/confirm-receipt`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getOxygenMessages(requestId) {
+  return apiRequest(`/api/oxygen/requests/${requestId}/messages`);
+}
+
+export function sendOxygenMessage(requestId, payload) {
+  return apiRequest(`/api/oxygen/requests/${requestId}/messages`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export function removeBloodAvailability(recordId) {

@@ -1,0 +1,29 @@
+{
+  "evaluated_sources": [
+    {
+      "id": "VidyaGude/DrugFormDB",
+      "url": "https://huggingface.co/datasets/VidyaGude/DrugFormDB",
+      "upstream_source": "ahruf/DrugFormDB",
+      "license_declared": "MIT",
+      "provenance_documented": true,
+      "selected": true,
+      "reason": "Clear MIT license, documented upstream source and validation methodology, 3,150+ approved medication form classifications, no personal health data or scraped retail pricing."
+    },
+    {
+      "id": "revooda/indian-pharma-data",
+      "url": "https://huggingface.co/datasets/revooda/indian-pharma-data",
+      "license_declared": null,
+      "provenance_documented": false,
+      "selected": false,
+      "reason": "Rejected: no README and no declared license metadata; redistribution rights cannot be verified."
+    },
+    {
+      "id": "zenitsu09/medicine-dataset-v1",
+      "url": "https://huggingface.co/datasets/zenitsu09/medicine-dataset-v1",
+      "license_declared": "Apache-2.0 (host tag only)",
+      "provenance_documented": false,
+      "selected": false,
+      "reason": "Deferred: README states only the license tag with no source provenance documenting whether upstream retail/pharmacy data permits redistribution."
+    }
+  ]
+}

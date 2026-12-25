@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import ActionConfirmationCard from "../components/ActionConfirmationCard";
+import OxygenExchangePanel from "../components/OxygenExchangePanel";
 import {
   confirmSpecialistEngagement,
   createBloodRequest,
@@ -249,6 +250,13 @@ function HospitalDashboard({ organization }) {
             Verified Specialist Directory ({specialists.length})
           </button>
         </li>
+        {organization?.role === "HOSPITAL" && (
+          <li className="nav-item">
+            <button className={`nav-link ${tab === "oxygen" ? "active" : ""}`} onClick={() => setTab("oxygen")}>
+              Oxygen & Medical Resources
+            </button>
+          </li>
+        )}
       </ul>
 
       {tab === "blood" && (
@@ -480,6 +488,9 @@ function HospitalDashboard({ organization }) {
             </table>
           </div>
         </section>
+      )}
+      {tab === "oxygen" && organization?.role === "HOSPITAL" && (
+        <OxygenExchangePanel organization={organization} />
       )}
     </div>
   );
