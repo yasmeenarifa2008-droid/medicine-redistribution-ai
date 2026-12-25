@@ -41,6 +41,13 @@ from app.models.imports import ImportErrorRecord, ImportJob, MedicineCatalogue  
 from app.models.medicine import MedicineBatch  # noqa: E402, F401
 from app.models.organization import Organization  # noqa: E402, F401
 from app.models.organization_certificate import OrganizationCertificate  # noqa: E402, F401
+from app.models.oxygen import (  # noqa: E402, F401
+    OxygenAvailability,
+    OxygenMessage,
+    OxygenOffer,
+    OxygenRequest,
+    OxygenTransfer,
+)
 from app.models.redistribution import RedistributionRequest, Transfer  # noqa: E402, F401
 from app.models.redistribution_v2 import (  # noqa: E402, F401
     Allocation,
@@ -74,6 +81,7 @@ from app.routes.organization_profile import (  # noqa: E402
     router as organization_profile_router,
 )
 from app.routes.organizations import router as organizations_router  # noqa: E402
+from app.routes.oxygen import router as oxygen_router  # noqa: E402
 from app.routes.redistribution import (  # noqa: E402
     admin_router as admin_redistribution_router,
     router as redistribution_router,
@@ -155,6 +163,7 @@ app.include_router(redistribution_v2_router)
 app.include_router(messages_router)
 app.include_router(notifications_router)
 app.include_router(blood_bank_router)
+app.include_router(oxygen_router)
 app.include_router(ngo_router)
 app.include_router(specialists_router)
 app.include_router(admin_specialists_router)

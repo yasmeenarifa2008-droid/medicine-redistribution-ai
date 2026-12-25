@@ -31,20 +31,37 @@ If you installed **Kaggle Pilot** in VS Code:
 - It does **not** automatically verify legal redistribution rights or normalize data into MedConnect's schema.
 - Download permitted CSV/XLSX files into `datasets\raw\` (which is ignored by Git).
 
-## 4. Hugging Face Datasets (Where Permitted)
-1. Browse https://huggingface.co/datasets and verify the dataset card license allows your intended use.
-2. Do **not** download personal health records or medical Q&A datasets for clinical decision-making.
-3. Place downloaded permitted CSV/XLSX files in `datasets\raw\`.
+## 4. Hugging Face Datasets — Evaluated & Selected Source
+See `datasets/license_manifest.json` for full provenance notes:
+- **SELECTED — `VidyaGude/DrugFormDB`** (`MIT`, cites upstream `ahruf/DrugFormDB`): 3,150 approved drug form classifications with validation scores; no personal health data or retail pricing. Note: the dataset provides `drug` and `dosage_form` only — `composition`, `strength`, `packaging`, and `manufacturer` are deliberately left blank (`NULL`) rather than fabricated.
+- **REJECTED — `revooda/indian-pharma-data`**: No README or declared license metadata; redistribution rights cannot be verified.
+- **DEFERRED — `zenitsu09/medicine-dataset-v1`**: Host tag says `Apache-2.0`, but README provides zero upstream source provenance.
 
-## 5. Importing Downloaded Files into MedConnect
+### Exact Windows PowerShell Download & Import (DrugFormDB)
+```powershell
+New-Item -ItemType Directory -Force datasets\raw\DrugFormDB
+Invoke-WebRequest `
+  -Uri "https://huggingface.co/datasets/VidyaGude/DrugFormDB/resolve/main/validation_summary.csv" `
+  -OutFile "datasets\raw\DrugFormDB\validation_summary.csv"
+Invoke-WebRequest `
+  -Uri "https://huggingface.co/datasets/VidyaGude/DrugFormDB/resolve/main/clean_classifications.json" `
+  -OutFile "datasets\raw\DrugFormDB\clean_classifications.json"
+
+# Idempotent import into medicine_catalogue ONLY (never touches medicine_batches!):
+.\venv\Scripts\python.exe datasets\import_drugformdb.py
+```
+Re-running `import_drugformdb.py` skips existing `(normalized_name, source_name)` rows and reports `accepted: 0, deduplicated: 3150`.
+
+## 5. Importing Other Downloaded CSV/XLSX Files into MedConnect
 1. Always inspect column headers and check for missing/invalid values first.
 2. Run the importer from the repository root:
    ```powershell
    # Public medicine catalogue (reference metadata ONLY — never creates stock!)
    .\venv\Scripts\python.exe datasets\import_dataset.py --file datasets\raw\your_catalogue.csv --type catalogue --source "kaggle:<dataset-slug>" --license "<verified-license>"
    ```
-3. Verify catalogue records via the authenticated endpoint:
-   `GET /api/imports/catalogue?q=paracetamol`
+3. Verify catalogue records via the authenticated endpoints:
+   - `GET /api/imports/catalogue?q=lepirudin&dosage_form=injection`
+   - `GET /api/imports/catalogue/{id}`
 4. Pharmacies upload their **own** live stock through **Inventory → Bulk CSV/XLSX** (preview → column mapping → confirm → download `errors.csv` for failed/duplicate rows).
 
 ## 6. Synthetic Demo Seeder (Local Testing Only)

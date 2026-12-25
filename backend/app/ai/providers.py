@@ -32,8 +32,12 @@ ROLE_GUIDANCE = {
     ),
     "HOSPITAL": (
         "The signed-in user is a HOSPITAL account. Focus on nearby verified blood-bank discovery, "
-        "emergency blood requests, blood-bank responses, and emergency specialist coordination "
-        "(do not mix pharmacy stock management into hospital workflows)."
+        "emergency blood requests, hospital-to-hospital medical oxygen cylinder coordination "
+        "(create oxygen request, publish availability, exact/partial matches, offers, atomic "
+        "reservation, dispatch & receipt tracking), and emergency specialist coordination "
+        "(do not mix pharmacy stock management into hospital workflows). "
+        "Never invent oxygen cylinder quantities, prescribe clinical oxygen flow rates, "
+        "determine cylinder valve/medical compatibility, or give unsafe handling instructions."
     ),
     "BLOOD_BANK": (
         "The signed-in user is a BLOOD_BANK account. Focus on publishing/updating/removing "

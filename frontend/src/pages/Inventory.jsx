@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import BulkImportWizard from "../components/BulkImportWizard";
+import CatalogueBrowserPanel from "../components/CatalogueBrowserPanel";
 import {
   addInventoryBatch,
   downloadInventoryImportTemplate,
@@ -37,6 +38,7 @@ function Inventory() {
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showBulkWizard, setShowBulkWizard] = useState(false);
+  const [showCatalogue, setShowCatalogue] = useState(false);
   const [page, setPage] = useState(1);
   const pageSize = 25;
   const [importFile, setImportFile] = useState(null);
@@ -213,6 +215,12 @@ function Inventory() {
             Refresh
           </button>
           <button
+            className="btn btn-outline-info me-2"
+            onClick={() => setShowCatalogue((v) => !v)}
+          >
+            {showCatalogue ? "Close Catalogue" : "Public Catalogue"}
+          </button>
+          <button
             className="btn btn-outline-primary me-2"
             onClick={() => setShowBulkWizard((v) => !v)}
           >
@@ -262,6 +270,28 @@ function Inventory() {
           <h3>{loading ? "—" : expiredCount}</h3>
         </div>
       </div>
+
+      {showCatalogue && (
+        <CatalogueBrowserPanel
+          onSelectForInventory={(item) => {
+            setError("");
+            setSuccess(
+              `Pre-filled reference details for "${item.medicine_name}". Enter your actual manufacturer, batch number, quantity, and dates before saving.`
+            );
+            setEditId(null);
+            setForm({
+              ...emptyForm,
+              medicine_name: item.medicine_name || "",
+              manufacturer: item.manufacturer || "",
+              storage_requirements: item.dosage_form
+                ? `Dosage form: ${item.dosage_form}`
+                : "",
+            });
+            setShowForm(true);
+            setShowCatalogue(false);
+          }}
+        />
+      )}
 
       {showBulkWizard && (
         <BulkImportWizard datasetType="inventory" onImported={loadInventory} />
