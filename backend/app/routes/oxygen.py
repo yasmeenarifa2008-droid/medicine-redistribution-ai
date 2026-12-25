@@ -31,6 +31,14 @@ def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def _lock_for_update(query, db: Session):
+    """Apply SELECT ... FOR UPDATE row locking on PostgreSQL (no-op on SQLite)."""
+    dialect = db.bind.dialect.name if db.bind is not None else "sqlite"
+    if dialect != "sqlite":
+        return query.with_for_update()
+    return query
+
+
 def _norm(val: str | None) -> str:
     return " ".join(str(val or "").strip().casefold().split())
 
@@ -709,7 +717,7 @@ def accept_oxygen_offer(
     hospital: Organization = Depends(get_current_organization),
 ):
     _require_hospital(hospital, require_verified=True)
-    offer = db.query(OxygenOffer).filter(OxygenOffer.id == offer_id).first()
+    offer = _lock_for_update(db.query(OxygenOffer).filter(OxygenOffer.id == offer_id), db).first()
     if offer is None:
         raise HTTPException(status_code=404, detail="Oxygen offer not found.")
     if offer.supplying_hospital_id == hospital.id:
@@ -719,7 +727,7 @@ def accept_oxygen_offer(
     if offer.status != "AWAITING_APPROVAL":
         raise HTTPException(status_code=409, detail=f"Offer cannot be accepted from status '{offer.status}'.")
 
-    req = db.query(OxygenRequest).filter(OxygenRequest.id == offer.request_id).first()
+    req = _lock_for_update(db.query(OxygenRequest).filter(OxygenRequest.id == offer.request_id), db).first()
     active_sum = (
         db.query(func.coalesce(func.sum(OxygenOffer.offered_quantity), 0))
         .filter(
@@ -913,7 +921,7 @@ def dispatch_oxygen_transfer(
     hospital: Organization = Depends(get_current_organization),
 ):
     _require_hospital(hospital, require_verified=True)
-    t = db.query(OxygenTransfer).filter(OxygenTransfer.id == transfer_id).first()
+    t = _lock_for_update(db.query(OxygenTransfer).filter(OxygenTransfer.id == transfer_id), db).first()
     if t is None:
         raise HTTPException(status_code=404, detail="Oxygen transfer not found.")
     if t.supplying_hospital_id != hospital.id:
@@ -963,7 +971,7 @@ def confirm_oxygen_receipt(
     hospital: Organization = Depends(get_current_organization),
 ):
     _require_hospital(hospital, require_verified=True)
-    t = db.query(OxygenTransfer).filter(OxygenTransfer.id == transfer_id).first()
+    t = _lock_for_update(db.query(OxygenTransfer).filter(OxygenTransfer.id == transfer_id), db).first()
     if t is None:
         raise HTTPException(status_code=404, detail="Oxygen transfer not found.")
     if t.supplying_hospital_id == hospital.id:
@@ -981,8 +989,8 @@ def confirm_oxygen_receipt(
     if this_total > remaining_expected:
         raise HTTPException(status_code=400, detail=f"Accounted quantity ({this_total}) exceeds awaiting receipt ({remaining_expected}).")
 
-    req = db.query(OxygenRequest).filter(OxygenRequest.id == t.request_id).first()
-    avail = db.query(OxygenAvailability).filter(OxygenAvailability.id == t.availability_id).first()
+    req = _lock_for_update(db.query(OxygenRequest).filter(OxygenRequest.id == t.request_id), db).first()
+    avail = _lock_for_update(db.query(OxygenAvailability).filter(OxygenAvailability.id == t.availability_id), db).first()
 
     if req.fill_requirement == "EMPTY":
         avail.empty_quantity -= this_total

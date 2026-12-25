@@ -454,7 +454,9 @@ def _column_names(inspector, table_name: str) -> set[str]:
 
 
 def migrate_phase1_organization_profile(engine: Engine) -> None:
-    """Safely add role, verification status, contact, address, and language columns."""
+    """Safely add role, verification status, contact, address, and language columns (SQLite only)."""
+    if engine.dialect.name != "sqlite":
+        return
     from app.constants import normalize_role
 
     inspector = inspect(engine)
@@ -538,6 +540,8 @@ def migrate_phase1_organization_profile(engine: Engine) -> None:
 
 
 def migrate_phase1_admin_users(engine: Engine) -> None:
+    if engine.dialect.name != "sqlite":
+        return
     inspector = inspect(engine)
     if not inspector.has_table("admin_users"):
         return
@@ -556,6 +560,8 @@ def migrate_phase1_admin_users(engine: Engine) -> None:
 
 def migrate_phase1_medicine_batches(engine: Engine) -> None:
     """Add medicine spec columns and rebuild SQLite table if CHECK/FK constraints are missing."""
+    if engine.dialect.name != "sqlite":
+        return
     inspector = inspect(engine)
     if not inspector.has_table("medicine_batches"):
         return
@@ -695,7 +701,9 @@ def migrate_phase1_medicine_batches(engine: Engine) -> None:
 
 
 def migrate_phase2_redistribution_extensions(engine: Engine) -> None:
-    """Safely extend redistribution_requests and transfers with partial-fulfilment & receipt columns."""
+    """Safely extend redistribution_requests and transfers with partial-fulfilment & receipt columns (SQLite only)."""
+    if engine.dialect.name != "sqlite":
+        return
     inspector = inspect(engine)
 
     req_additions = [

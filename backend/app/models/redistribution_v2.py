@@ -9,7 +9,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.sql import func
+from sqlalchemy.sql import false, func
 
 from app.database import Base
 
@@ -70,8 +70,8 @@ class Allocation(Base):
     approved_by_org_id = Column(Integer, ForeignKey("organizations.id"), nullable=True)
     approved_by_admin_id = Column(Integer, ForeignKey("admin_users.id"), nullable=True)
 
-    stock_reserved = Column(Boolean, nullable=False, default=False, server_default=text("0"))
-    stock_deducted = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    stock_reserved = Column(Boolean, nullable=False, default=False, server_default=false())
+    stock_deducted = Column(Boolean, nullable=False, default=False, server_default=false())
 
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     updated_at = Column(DateTime, nullable=True, server_default=func.now(), onupdate=func.now())

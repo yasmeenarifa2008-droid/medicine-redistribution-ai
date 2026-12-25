@@ -217,6 +217,7 @@ tempCodeRunnerFile.py
 .env.*
 !.env.example
 backend/private_uploads/
+backend/backups/
 datasets/raw/
 datasets/*.csv
 datasets/*.xlsx

@@ -1,15 +1,51 @@
 import os
 
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 load_dotenv()
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./medicine.db").strip()
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
+def normalize_database_url(raw_url: str, *, require_psycopg_driver: bool = True) -> str:
+    """Normalize PostgreSQL URLs for SQLAlchemy 2 + psycopg v3 without printing secrets."""
+    url = (raw_url or "").strip()
+    if not url:
+        raise ValueError("Database URL is empty. Set DATABASE_URL (or TARGET_DATABASE_URL) in backend/.env.")
+
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
+
+    if require_psycopg_driver and url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+    # Ensure SSL is required by default for remote PostgreSQL hosts (e.g. Neon) unless explicitly specified
+    if url.startswith("postgresql"):
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        is_local = host in {"", "localhost", "127.0.0.1", "::1"}
+        query = dict(parse_qsl(parts.query, keep_blank_values=True))
+        if not is_local and "sslmode" not in query:
+            query["sslmode"] = "require"
+            url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+
+    return url
+
+
+def get_target_database_url() -> str:
+    """Read direct Neon PostgreSQL URL strictly for migration operations (never logged)."""
+    raw = os.getenv("TARGET_DATABASE_URL", "").strip()
+    if not raw:
+        raise ValueError(
+            "TARGET_DATABASE_URL is not configured. Add your Neon DIRECT PostgreSQL connection URL "
+            "locally to backend/.env before running migrations."
+        )
+    return normalize_database_url(raw)
+
+
+DATABASE_URL = normalize_database_url(os.getenv("DATABASE_URL", "sqlite:///./medicine.db"))
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
 if IS_SQLITE:
@@ -33,8 +69,10 @@ else:
     engine = create_engine(
         DATABASE_URL,
         pool_pre_ping=True,
+        pool_recycle=int(os.getenv("DB_POOL_RECYCLE_SECONDS", "300")),
         pool_size=int(os.getenv("DB_POOL_SIZE", "5")),
         max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "10")),
+        connect_args={"connect_timeout": int(os.getenv("DB_CONNECT_TIMEOUT", "15"))},
     )
 
 SessionLocal = sessionmaker(

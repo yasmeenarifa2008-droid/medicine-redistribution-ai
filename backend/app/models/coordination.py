@@ -10,7 +10,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.sql import func
+from sqlalchemy.sql import false, func
 
 from app.database import Base
 
@@ -32,7 +32,7 @@ class BloodAvailability(Base):
     location = Column(String(150), nullable=True)
     city = Column(String(100), nullable=True, index=True)
     state = Column(String(100), nullable=True)
-    is_synthetic = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default=false())
     source_label = Column(String(40), nullable=False, default="ORGANIZATION_ENTRY", server_default="ORGANIZATION_ENTRY")
     notes = Column(Text, nullable=True)
     last_updated_at = Column(DateTime, nullable=False, server_default=func.now())

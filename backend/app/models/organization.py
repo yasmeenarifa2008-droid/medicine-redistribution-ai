@@ -1,5 +1,5 @@
-from sqlalchemy import Boolean, Column, DateTime, Float, Integer, String, text
-from sqlalchemy.sql import func
+from sqlalchemy import Boolean, Column, DateTime, Float, Integer, String
+from sqlalchemy.sql import func, true
 
 from app.database import Base
 
@@ -38,7 +38,7 @@ class Organization(Base):
         Boolean,
         nullable=False,
         default=True,
-        server_default=text("1"),
+        server_default=true(),
     )
     last_inventory_update = Column(DateTime, nullable=True)
     created_at = Column(DateTime, nullable=True, server_default=func.now())

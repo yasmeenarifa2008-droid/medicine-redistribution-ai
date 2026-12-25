@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
 
-from app.database import Base, engine  # noqa: E402
+from app.database import Base, IS_SQLITE, engine  # noqa: E402
 from app.admin_bootstrap import bootstrap_admin_user  # noqa: E402
 from app.migrations import (  # noqa: E402
     migrate_legacy_organizations,
@@ -97,17 +97,20 @@ from app.routes.specialists import (  # noqa: E402
     router as specialists_router,
 )
 
-migrate_legacy_organizations(engine)
-migrate_organization_auth_columns(engine)
-migrate_organization_coordinates(engine)
-migrate_phase1_organization_profile(engine)
-migrate_phase1_admin_users(engine)
-migrate_medicine_offer_quantity(engine)
-migrate_medicine_reserved_quantity(engine)
-migrate_phase1_medicine_batches(engine)
-migrate_open_redistribution_requests(engine)
-migrate_phase2_redistribution_extensions(engine)
-Base.metadata.create_all(bind=engine)
+if IS_SQLITE:
+    migrate_legacy_organizations(engine)
+    migrate_organization_auth_columns(engine)
+    migrate_organization_coordinates(engine)
+    migrate_phase1_organization_profile(engine)
+    migrate_phase1_admin_users(engine)
+    migrate_medicine_offer_quantity(engine)
+    migrate_medicine_reserved_quantity(engine)
+    migrate_phase1_medicine_batches(engine)
+    migrate_open_redistribution_requests(engine)
+    migrate_phase2_redistribution_extensions(engine)
+    Base.metadata.create_all(bind=engine)
+elif os.getenv("AUTO_CREATE_TABLES", "false").strip().lower() == "true":
+    Base.metadata.create_all(bind=engine)
 bootstrap_admin_user()
 
 

@@ -1,5 +1,5 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, text
-from sqlalchemy.sql import func
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy.sql import func, true
 
 from app.database import Base
 
@@ -13,7 +13,7 @@ class AdminUser(Base):
     role = Column(String(30), nullable=False, default="PLATFORM_ADMIN", server_default="PLATFORM_ADMIN")
     preferred_language = Column(String(10), nullable=False, default="en", server_default="en")
     password_hash = Column(String(255), nullable=False)
-    is_active = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+    is_active = Column(Boolean, nullable=False, default=True, server_default=true())
 
 
 class AdminSession(Base):

@@ -9,7 +9,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.sql import func
+from sqlalchemy.sql import false, func
 
 from app.database import Base
 
@@ -35,7 +35,7 @@ class OxygenAvailability(Base):
     city = Column(String(100), nullable=True, index=True)
     state = Column(String(100), nullable=True)
     notes = Column(Text, nullable=True)
-    is_synthetic = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default=false())
     last_updated_at = Column(DateTime, nullable=False, server_default=func.now())
     created_at = Column(DateTime, nullable=False, server_default=func.now())
 
@@ -89,8 +89,8 @@ class OxygenOffer(Base):
     requesting_hospital_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
     offered_quantity = Column(Integer, nullable=False)
     status = Column(String(30), nullable=False, default="AWAITING_APPROVAL", server_default="AWAITING_APPROVAL", index=True)
-    stock_reserved = Column(Boolean, nullable=False, default=False, server_default=text("0"))
-    stock_deducted = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    stock_reserved = Column(Boolean, nullable=False, default=False, server_default=false())
+    stock_deducted = Column(Boolean, nullable=False, default=False, server_default=false())
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     updated_at = Column(DateTime, nullable=True, server_default=func.now(), onupdate=func.now())

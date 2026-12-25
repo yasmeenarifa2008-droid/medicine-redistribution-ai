@@ -10,7 +10,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.sql import func
+from sqlalchemy.sql import false, func, true
 
 from app.database import Base
 
@@ -41,12 +41,12 @@ class SpecialistProfile(Base):
     years_experience = Column(Integer, nullable=True)
 
     hospital_organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
-    hospital_affiliation_verified = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    hospital_affiliation_verified = Column(Boolean, nullable=False, default=False, server_default=false())
     designation = Column(String(120), nullable=True)
     contact_phone = Column(String(30), nullable=True)
     availability_status = Column(String(30), nullable=False, default="AVAILABLE", server_default="AVAILABLE", index=True)
-    supports_remote = Column(Boolean, nullable=False, default=True, server_default=text("1"))
-    supports_in_person = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+    supports_remote = Column(Boolean, nullable=False, default=True, server_default=true())
+    supports_in_person = Column(Boolean, nullable=False, default=True, server_default=true())
     location = Column(String(150), nullable=True)
     city = Column(String(100), nullable=True, index=True)
     state = Column(String(100), nullable=True)
@@ -54,7 +54,7 @@ class SpecialistProfile(Base):
     services_offered = Column(Text, nullable=True)
     preferred_language = Column(String(10), nullable=False, default="en", server_default="en")
 
-    is_active = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+    is_active = Column(Boolean, nullable=False, default=True, server_default=true())
     verified_at = Column(DateTime, nullable=True)
     verified_by_admin_id = Column(Integer, nullable=True)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
@@ -89,7 +89,7 @@ class SpecialistRequest(Base):
     case_context = Column(Text, nullable=False)
     authorized_contact_name = Column(String(120), nullable=True)
     authorized_contact_phone = Column(String(30), nullable=True)
-    patient_consent_confirmed = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    patient_consent_confirmed = Column(Boolean, nullable=False, default=False, server_default=false())
 
     status = Column(String(40), nullable=False, default="OPEN", server_default="OPEN", index=True)
     confirmed_specialist_id = Column(Integer, ForeignKey("specialist_profiles.id"), nullable=True)
@@ -115,7 +115,7 @@ class SpecialistResponse(Base):
     payment_responsibility = Column(String(120), nullable=True)
     payment_status = Column(String(30), nullable=False, default="NOT_PROPOSED", server_default="NOT_PROPOSED")
     invoice_reference = Column(String(120), nullable=True)
-    hospital_confirmed = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    hospital_confirmed = Column(Boolean, nullable=False, default=False, server_default=false())
     engagement_status = Column(String(40), nullable=False, default="AWAITING_HOSPITAL_CONFIRMATION")
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, nullable=False, server_default=func.now())

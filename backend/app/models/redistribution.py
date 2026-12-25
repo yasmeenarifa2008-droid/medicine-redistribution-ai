@@ -1,5 +1,5 @@
 from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Text, text
-from sqlalchemy.sql import func
+from sqlalchemy.sql import false, func
 
 from app.database import Base
 
@@ -31,7 +31,7 @@ class RedistributionRequest(Base):
     requested_quantity = Column(Integer, nullable=False)
     allocated_quantity = Column(Integer, nullable=False, default=0, server_default=text("0"))
     status = Column(String(30), default="pending", index=True)
-    stock_reserved = Column(Boolean, nullable=False, default=False, server_default=text("0"))
+    stock_reserved = Column(Boolean, nullable=False, default=False, server_default=false())
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, nullable=True, server_default=func.now(), onupdate=func.now())
 
