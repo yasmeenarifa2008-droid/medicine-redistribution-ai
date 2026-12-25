@@ -18,7 +18,15 @@ def get_recommendations(
     db: Session = Depends(get_db),
     organization: Organization = Depends(get_current_organization),
 ):
-    return generate_organization_recommendations(db, organization)
+    return generate_organization_recommendations(db, organization, log_activity=False)
+
+
+@router.post("/recommendations/refresh")
+def refresh_recommendations(
+    db: Session = Depends(get_db),
+    organization: Organization = Depends(get_current_organization),
+):
+    return generate_organization_recommendations(db, organization, log_activity=True)
 
 
 @router.get("/metrics")

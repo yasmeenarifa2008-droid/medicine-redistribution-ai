@@ -27,7 +27,12 @@ from app.services.redistribution_service import (
 )
 
 
-def generate_organization_recommendations(db: Session, org: Organization) -> dict:
+def generate_organization_recommendations(
+    db: Session,
+    org: Organization,
+    *,
+    log_activity: bool = False,
+) -> dict:
     """Deterministic, explainable agent recommendations using authorized real DB state.
 
     NEVER approves transfers, dispatches stock, assigns specialists, or makes clinical decisions.
@@ -177,18 +182,19 @@ def generate_organization_recommendations(db: Session, org: Organization) -> dic
             "requires_human_approval": True,
         })
 
-    # Log agent analysis transparently (never claims autonomous execution)
-    log_entry = AgentActivityLog(
-        organization_id=org.id,
-        action_type="RECOMMENDATIONS_GENERATED",
-        entity_type="organization",
-        entity_id=org.id,
-        explanation=f"Generated {len(recommendations)} deterministic recommendation group(s) for {org.name}.",
-        recommendation_json=json.dumps([r["type"] for r in recommendations]),
-        human_approved=False,
-    )
-    db.add(log_entry)
-    db.commit()
+    # Only persist activity log on explicit state-changing runs (never on pure HTTP GET reads).
+    if log_activity:
+        log_entry = AgentActivityLog(
+            organization_id=org.id,
+            action_type="RECOMMENDATIONS_GENERATED",
+            entity_type="organization",
+            entity_id=org.id,
+            explanation=f"Generated {len(recommendations)} deterministic recommendation group(s) for {org.name}.",
+            recommendation_json=json.dumps([r["type"] for r in recommendations]),
+            human_approved=False,
+        )
+        db.add(log_entry)
+        db.commit()
 
     return {
         "organization_id": org.id,

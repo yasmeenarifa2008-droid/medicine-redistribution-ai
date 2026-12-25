@@ -1,7 +1,8 @@
+import os
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -40,7 +41,13 @@ from app.security import (
     token_digest,
     verify_password,
 )
+from app.ai.rate_limit import SlidingWindowRateLimiter
 from app.services.audit_service import record_audit_event
+
+_login_rate_limiter = SlidingWindowRateLimiter(
+    max_requests=int(os.getenv("LOGIN_RATE_LIMIT_PER_MINUTE", "30")),
+    window_seconds=60,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 admin_router = APIRouter(prefix="/api/admin", tags=["Admin review"])
@@ -178,8 +185,19 @@ def register_organization(
 @router.post("/login")
 def login_organization(
     credentials: OrganizationLogin,
+    request: Request,
     db: Session = Depends(get_db),
 ):
+    limit = int(os.getenv("LOGIN_RATE_LIMIT_PER_MINUTE", "30"))
+    client_ip = request.client.host if request.client else "unknown"
+    allowed, retry_after = _login_rate_limiter.allow(f"org_login:{client_ip}:{credentials.email}", max_requests=limit)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many login attempts. Retry in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     organization = db.query(Organization).filter(
         func.lower(Organization.contact_email) == credentials.email
     ).first()
@@ -241,8 +259,19 @@ def logout_organization(
 @admin_router.post("/auth/login")
 def login_admin(
     credentials: AdminLogin,
+    request: Request,
     db: Session = Depends(get_db),
 ):
+    limit = int(os.getenv("LOGIN_RATE_LIMIT_PER_MINUTE", "30"))
+    client_ip = request.client.host if request.client else "unknown"
+    allowed, retry_after = _login_rate_limiter.allow(f"admin_login:{client_ip}:{credentials.email}", max_requests=limit)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many admin login attempts. Retry in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     admin_user = db.query(AdminUser).filter(
         func.lower(AdminUser.email) == credentials.email,
         AdminUser.is_active.is_(True),

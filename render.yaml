@@ -1,0 +1,57 @@
+# Render Blueprint for MedConnect FastAPI Backend
+# NOTE: No secret values are stored here. Enter all sync: false values in Render Dashboard.
+services:
+  - type: web
+    name: medconnect-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: ENV
+        value: production
+      - key: ENABLE_HSTS
+        value: "true"
+      - key: AUTO_CREATE_TABLES
+        value: "false"
+      # Neon POOLED PostgreSQL runtime connection string (NOT direct!)
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      - key: DB_POOL_RECYCLE_SECONDS
+        value: "300"
+      - key: DB_CONNECT_TIMEOUT
+        value: "15"
+      # Comma-separated exact production frontend origins (e.g. https://<your-project>.vercel.app)
+      - key: CORS_ORIGINS
+        sync: false
+      # Backend-only Gemini API settings
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: AI_RATE_LIMIT_PER_MINUTE
+        value: "20"
+      - key: LOGIN_RATE_LIMIT_PER_MINUTE
+        value: "30"
+      - key: MAX_IMPORT_SIZE_MB
+        value: "25"
+      # Admin authentication & bootstrap (enter strong unique values in Render Dashboard)
+      - key: ADMIN_API_KEY
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_DISPLAY_NAME
+        value: MedConnect Administrator
+      # Optional certificate upload path (note: Render ephemeral disk resets on redeploy unless Disk attached)
+      - key: PRIVATE_UPLOAD_DIR
+        value: /tmp/medconnect_private_uploads

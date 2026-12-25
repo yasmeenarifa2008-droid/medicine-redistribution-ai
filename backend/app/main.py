@@ -114,13 +114,20 @@ elif os.getenv("AUTO_CREATE_TABLES", "false").strip().lower() == "true":
 bootstrap_admin_user()
 
 
+def _is_production() -> bool:
+    return os.getenv("ENV", "development").strip().lower() == "production"
+
+
 def _parse_cors_origins() -> list[str]:
     raw = os.getenv(
         "CORS_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173",
+        "" if _is_production() else "http://localhost:5173,http://127.0.0.1:5173",
     )
-    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
-    return origins or ["http://localhost:5173", "http://127.0.0.1:5173"]
+    origins = [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    if _is_production():
+        # Never allow wildcard origins in production!
+        origins = [o for o in origins if o != "*"]
+    return origins or ([] if _is_production() else ["http://localhost:5173", "http://127.0.0.1:5173"])
 
 
 app = FastAPI(
@@ -135,9 +142,22 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_parse_cors_origins(),
     allow_credentials=False,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Admin-Key"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
+    enable_hsts = os.getenv("ENABLE_HSTS", "false").strip().lower() == "true" or _is_production()
+    if enable_hsts:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 
 @app.get("/")
