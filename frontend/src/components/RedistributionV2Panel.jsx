@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   acceptAllocationV2,
   acceptCounterAllocationV2,
   cancelAllocationV2,
-  confirmTransferReceiptV2,
   counterAllocationV2,
   createMedicineRequirement,
-  dispatchTransferV2,
   getInventory,
   getMyAllocationsV2,
   getMyRequirementsV2,
@@ -16,7 +14,18 @@ import {
   rejectAllocationV2,
   submitOfferForRequestV2,
 } from "../services/api";
+import ActionConfirmationCard from "./ActionConfirmationCard";
 import RequestThread from "./RequestThread";
+import TransferTimelineModal from "./TransferTimelineModal";
+
+function statusBadgeClass(status) {
+  const s = (status || "").toUpperCase();
+  if (s === "COMPLETED") return "bg-success";
+  if (["DISPUTED", "REJECTED", "CANCELLED"].includes(s)) return "bg-danger";
+  if (["APPROVED", "FULLY_ALLOCATED", "DISPATCHED", "IN_TRANSIT", "RECEIVED"].includes(s)) return "bg-primary";
+  if (["PARTIALLY_ALLOCATED", "COUNTERED"].includes(s)) return "bg-warning text-dark";
+  return "bg-info text-dark";
+}
 
 function RedistributionV2Panel({ organization }) {
   const [tab, setTab] = useState("open");
@@ -27,9 +36,13 @@ function RedistributionV2Panel({ organization }) {
   const [movements, setMovements] = useState([]);
   const [ownBatches, setOwnBatches] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [confirmation, setConfirmation] = useState(null);
   const [activeThreadId, setActiveThreadId] = useState(null);
+  const [trackedTransferId, setTrackedTransferId] = useState(null);
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyStatus, setHistoryStatus] = useState("ALL");
 
   const [reqForm, setReqForm] = useState({
     medicine_name: "",
@@ -45,8 +58,6 @@ function RedistributionV2Panel({ organization }) {
 
   const [offerDraft, setOfferDraft] = useState({});
   const [counterDraft, setCounterDraft] = useState({});
-  const [dispatchDraft, setDispatchDraft] = useState({});
-  const [receiptDraft, setReceiptDraft] = useState({});
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -103,10 +114,25 @@ function RedistributionV2Panel({ organization }) {
     };
   }, []);
 
+  const trackedTransfer = useMemo(
+    () => transfers.find((t) => t.id === trackedTransferId) || null,
+    [transfers, trackedTransferId]
+  );
+  const trackedRequest = useMemo(() => {
+    if (!trackedTransfer) return null;
+    return (
+      myReqs.find((r) => r.id === trackedTransfer.request_id) ||
+      openReqs.find((r) => r.id === trackedTransfer.request_id) ||
+      null
+    );
+  }, [trackedTransfer, myReqs, openReqs]);
+
   const handleCreateReq = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       const res = await createMedicineRequirement({
         medicine_name: reqForm.medicine_name.trim(),
@@ -119,7 +145,25 @@ function RedistributionV2Panel({ organization }) {
         urgency: reqForm.urgency,
         notes: reqForm.notes.trim() || null,
       });
-      setNotice(`Published requirement #${res.id} for ${res.requested_quantity} units of ${res.medicine_name}.`);
+      setConfirmation({
+        title: `Medicine Request #${res.id} Published`,
+        subtitle: "Verified pharmacies can now view this requirement and submit full or partial offers.",
+        details: [
+          { label: "Request ID", value: `#${res.id}` },
+          { label: "Medicine", value: [res.medicine_name, res.strength, res.dosage_form].filter(Boolean).join(" · ") },
+          { label: "Quantity", value: `${res.requested_quantity} units` },
+          { label: "Status", value: res.status },
+          { label: "Offers Received", value: `${res.pending_offers_count || 0}` },
+          { label: "Remaining", value: `${res.remaining_quantity} units` },
+        ],
+        primaryActionLabel: "View My Requests",
+        onPrimaryAction: () => {
+          setTab("mine");
+          setConfirmation(null);
+        },
+        secondaryActionLabel: "Open Communication",
+        onSecondaryAction: () => setActiveThreadId(res.id),
+      });
       setReqForm({
         medicine_name: "",
         composition: "",
@@ -131,95 +175,145 @@ function RedistributionV2Panel({ organization }) {
         urgency: "NORMAL",
         notes: "",
       });
-      setTab("mine");
       await refresh();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleOffer = async (reqId) => {
-    const draft = offerDraft[reqId] || {};
+  const handleOffer = async (req) => {
+    const draft = offerDraft[req.id] || {};
+    if (busy || !draft.batch_id || !draft.qty) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
-      const res = await submitOfferForRequestV2(reqId, {
+      const res = await submitOfferForRequestV2(req.id, {
         batch_id: Number(draft.batch_id),
         offered_quantity: Number(draft.qty),
         notes: draft.notes || null,
       });
-      setNotice(res.message);
-      setOfferDraft((prev) => ({ ...prev, [reqId]: {} }));
+      setConfirmation({
+        title: `Offer Submitted for Request #${req.id}`,
+        subtitle: "Stock is NOT reserved until the requesting pharmacy accepts your offer.",
+        details: [
+          { label: "Allocation ID", value: `#${res.allocation_id}` },
+          { label: "Medicine", value: req.medicine_name },
+          { label: "Offered Qty", value: `${res.allocated_quantity} units` },
+          { label: "Status", value: res.status },
+          { label: "Req Remaining", value: `${res.remaining_quantity} units` },
+        ],
+        primaryActionLabel: "View Offers & Allocations",
+        onPrimaryAction: () => {
+          setTab("allocations");
+          setConfirmation(null);
+        },
+      });
+      setOfferDraft((prev) => ({ ...prev, [req.id]: {} }));
       await refresh();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
-  const runAction = async (fn, successMsg) => {
+  const handleAccept = async (alloc) => {
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
-      const res = await fn();
-      setNotice(res?.message || successMsg);
+      const res = await acceptAllocationV2(alloc.id);
+      setConfirmation({
+        title: `Offer Accepted — Transfer #${res.transfer_id} Created`,
+        subtitle: "Medicine is now atomically reserved on the supplier's batch. Next step: awaiting dispatch by supplier.",
+        details: [
+          { label: "Transfer ID", value: `#${res.transfer_id}` },
+          { label: "Supplier", value: alloc.offering_organization_name },
+          { label: "Allocated Qty", value: `${res.allocated_quantity} units` },
+          { label: "Remaining Need", value: `${res.remaining_quantity} units` },
+          { label: "Next Step", value: "Awaiting Dispatch" },
+        ],
+        primaryActionLabel: "Track Transfer Timeline",
+        onPrimaryAction: () => {
+          setTrackedTransferId(res.transfer_id);
+          setTab("transfers");
+        },
+        secondaryActionLabel: "View All Transfers",
+        onSecondaryAction: () => {
+          setTab("transfers");
+          setConfirmation(null);
+        },
+      });
       await refresh();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleCounter = async (allocId) => {
-    const draft = counterDraft[allocId] || {};
-    await runAction(
-      () => counterAllocationV2(allocId, { counter_quantity: Number(draft.qty), notes: draft.notes || null }),
-      `Counter-offer submitted for allocation #${allocId}.`
-    );
+  const runAction = async (fn, title) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setConfirmation(null);
+    try {
+      await fn();
+      setConfirmation({ title, subtitle: "Updated successfully from backend.", details: [] });
+      await refresh();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleDispatch = async (transferId) => {
-    const draft = dispatchDraft[transferId] || {};
-    await runAction(
-      () =>
-        dispatchTransferV2(transferId, {
-          dispatched_quantity: Number(draft.qty),
-          carrier_info: draft.carrier || null,
-          tracking_reference: draft.ref || null,
-        }),
-      `Transfer #${transferId} dispatched.`
-    );
-  };
+  const matchSearch = (fields) =>
+    !historySearch.trim() ||
+    fields.filter(Boolean).join(" ").toLowerCase().includes(historySearch.trim().toLowerCase());
 
-  const handleReceipt = async (transferId) => {
-    const draft = receiptDraft[transferId] || {};
-    await runAction(
-      () =>
-        confirmTransferReceiptV2(transferId, {
-          received_quantity: Number(draft.received || 0),
-          damaged_quantity: Number(draft.damaged || 0),
-          missing_quantity: Number(draft.missing || 0),
-          discrepancy_notes: draft.notes || null,
-        }),
-      `Receipt confirmed for transfer #${transferId}.`
-    );
-  };
+  const filteredMyReqs = myReqs.filter(
+    (r) =>
+      (historyStatus === "ALL" || (r.status || "").toUpperCase() === historyStatus) &&
+      matchSearch([`#${r.id}`, r.medicine_name, r.strength, r.status])
+  );
+  const filteredAllocs = allocations.filter(
+    (a) =>
+      (historyStatus === "ALL" || (a.status || "").toUpperCase() === historyStatus) &&
+      matchSearch([`#${a.id}`, `#${a.request_id}`, a.medicine_name, a.batch_number, a.offering_organization_name, a.requesting_organization_name])
+  );
+  const filteredTransfers = transfers.filter(
+    (t) =>
+      (historyStatus === "ALL" || (t.status || "").toUpperCase() === historyStatus) &&
+      matchSearch([`#${t.id}`, `#${t.request_id}`, t.medicine_name, t.batch_number, t.sender_name, t.recipient_name])
+  );
 
   return (
-    <section className="card mb-4 shadow-sm">
+    <section className="card mb-4">
       <div className="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div>
-          <h4 className="mb-0">Multi-Pharmacy Partial Fulfilment &amp; Transfers</h4>
+          <h4 className="mb-0 fw-bold">Pharmacy Redistribution &amp; Live Transfer Tracking</h4>
           <small className="text-muted">
-            Verified organizations publish requirements, submit partial offers, reserve atomically, track dispatch, and confirm actual receipt.
+            Multi-supplier partial fulfilment with atomic reservations, real backend event timelines, and verified receipt confirmation.
           </small>
         </div>
         <button type="button" className="btn btn-sm btn-outline-success" onClick={refresh} disabled={loading}>
-          Refresh
+          {loading ? "Refreshing..." : "Refresh"}
         </button>
       </div>
 
       <div className="card-body">
-        {error && <div className="alert alert-danger py-2">{error}</div>}
-        {notice && <div className="alert alert-success py-2">{notice}</div>}
+        {error && <div className="alert alert-danger py-2 small">{error}</div>}
+        {confirmation && (
+          <ActionConfirmationCard
+            {...confirmation}
+            onDismiss={() => setConfirmation(null)}
+          />
+        )}
 
         <ul className="nav nav-tabs mb-3">
           {[
@@ -227,14 +321,17 @@ function RedistributionV2Panel({ organization }) {
             ["mine", `My Requests (${myReqs.length})`],
             ["new", "+ Publish Requirement"],
             ["allocations", `Offers & Allocations (${allocations.length})`],
-            ["transfers", `Dispatch & Receipt (${transfers.length})`],
+            ["transfers", `Transfers & Tracking (${transfers.length})`],
             ["ledger", `Stock Movements (${movements.length})`],
           ].map(([key, label]) => (
             <li className="nav-item" key={key}>
               <button
                 type="button"
                 className={`nav-link ${tab === key ? "active" : ""}`}
-                onClick={() => setTab(key)}
+                onClick={() => {
+                  setTab(key);
+                  setHistoryStatus("ALL");
+                }}
               >
                 {label}
               </button>
@@ -242,38 +339,70 @@ function RedistributionV2Panel({ organization }) {
           ))}
         </ul>
 
+        {["mine", "allocations", "transfers"].includes(tab) && (
+          <div className="d-flex flex-wrap gap-2 mb-3">
+            <input
+              type="search"
+              className="form-control form-control-sm"
+              style={{ maxWidth: "280px" }}
+              placeholder="Search ID, medicine, batch, or pharmacy..."
+              value={historySearch}
+              onChange={(e) => setHistorySearch(e.target.value)}
+            />
+            <select
+              className="form-select form-select-sm"
+              style={{ maxWidth: "200px" }}
+              value={historyStatus}
+              onChange={(e) => setHistoryStatus(e.target.value)}
+            >
+              <option value="ALL">All statuses</option>
+              <option value="OPEN">OPEN</option>
+              <option value="PARTIALLY_ALLOCATED">PARTIALLY_ALLOCATED</option>
+              <option value="FULLY_ALLOCATED">FULLY_ALLOCATED</option>
+              <option value="AWAITING_APPROVAL">AWAITING_APPROVAL</option>
+              <option value="APPROVED">APPROVED</option>
+              <option value="DISPATCHED">DISPATCHED</option>
+              <option value="RECEIVED">RECEIVED</option>
+              <option value="COMPLETED">COMPLETED</option>
+              <option value="DISPUTED">DISPUTED</option>
+              <option value="REJECTED">REJECTED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+          </div>
+        )}
+
         {tab === "new" && (
-          <form onSubmit={handleCreateReq} className="row g-2">
+          <form onSubmit={handleCreateReq} className="row g-3">
             <div className="col-md-4">
-              <label className="form-label small">Medicine name *</label>
+              <label className="form-label small fw-semibold">Medicine Name *</label>
               <input className="form-control form-control-sm" required value={reqForm.medicine_name} onChange={(e) => setReqForm((p) => ({ ...p, medicine_name: e.target.value }))} placeholder="e.g. Paracetamol" />
             </div>
             <div className="col-md-4">
-              <label className="form-label small">Composition</label>
+              <label className="form-label small fw-semibold">Composition</label>
               <input className="form-control form-control-sm" value={reqForm.composition} onChange={(e) => setReqForm((p) => ({ ...p, composition: e.target.value }))} placeholder="e.g. Paracetamol IP" />
             </div>
             <div className="col-md-2">
-              <label className="form-label small">Strength</label>
+              <label className="form-label small fw-semibold">Strength</label>
               <input className="form-control form-control-sm" value={reqForm.strength} onChange={(e) => setReqForm((p) => ({ ...p, strength: e.target.value }))} placeholder="500mg" />
             </div>
             <div className="col-md-2">
-              <label className="form-label small">Dosage Form</label>
+              <label className="form-label small fw-semibold">Dosage Form</label>
               <input className="form-control form-control-sm" value={reqForm.dosage_form} onChange={(e) => setReqForm((p) => ({ ...p, dosage_form: e.target.value }))} placeholder="Tablet" />
             </div>
             <div className="col-md-3">
-              <label className="form-label small">Packaging</label>
+              <label className="form-label small fw-semibold">Packaging</label>
               <input className="form-control form-control-sm" value={reqForm.packaging} onChange={(e) => setReqForm((p) => ({ ...p, packaging: e.target.value }))} placeholder="Strip of 10" />
             </div>
             <div className="col-md-2">
-              <label className="form-label small">Quantity *</label>
+              <label className="form-label small fw-semibold">Quantity *</label>
               <input type="number" min="1" required className="form-control form-control-sm" value={reqForm.requested_quantity} onChange={(e) => setReqForm((p) => ({ ...p, requested_quantity: e.target.value }))} />
             </div>
             <div className="col-md-2">
-              <label className="form-label small">Required by</label>
+              <label className="form-label small fw-semibold">Required By</label>
               <input type="date" className="form-control form-control-sm" value={reqForm.required_by_date} onChange={(e) => setReqForm((p) => ({ ...p, required_by_date: e.target.value }))} />
             </div>
             <div className="col-md-2">
-              <label className="form-label small">Urgency</label>
+              <label className="form-label small fw-semibold">Urgency</label>
               <select className="form-select form-select-sm" value={reqForm.urgency} onChange={(e) => setReqForm((p) => ({ ...p, urgency: e.target.value }))}>
                 <option value="LOW">LOW</option>
                 <option value="NORMAL">NORMAL</option>
@@ -282,15 +411,15 @@ function RedistributionV2Panel({ organization }) {
               </select>
             </div>
             <div className="col-md-3">
-              <label className="form-label small">Notes</label>
+              <label className="form-label small fw-semibold">Notes</label>
               <input className="form-control form-control-sm" value={reqForm.notes} onChange={(e) => setReqForm((p) => ({ ...p, notes: e.target.value }))} placeholder="Delivery instructions" />
             </div>
             <div className="col-12">
-              <button type="submit" className="btn btn-sm btn-success" disabled={!organization?.is_verified}>
-                Publish Requirement
+              <button type="submit" className="btn btn-sm btn-success" disabled={busy || !organization?.is_verified}>
+                {busy ? "Publishing..." : "Publish Requirement"}
               </button>
               {!organization?.is_verified && (
-                <span className="small text-warning ms-2">Verification required before publishing.</span>
+                <span className="small text-warning ms-2">Administrator verification required before publishing.</span>
               )}
             </div>
           </form>
@@ -302,16 +431,16 @@ function RedistributionV2Panel({ organization }) {
               <thead>
                 <tr>
                   <th>Req</th>
-                  <th>Medicine &amp; Specs</th>
-                  <th>Requester</th>
-                  <th>Requested / Allocated / Remaining</th>
+                  <th>Medicine &amp; Match</th>
+                  <th>Requesting Pharmacy</th>
+                  <th>Progress (Req / Alloc / Rem)</th>
                   <th>Urgency</th>
-                  <th>Submit Partial/Full Offer</th>
+                  <th>Offer Full or Partial Quantity</th>
                 </tr>
               </thead>
               <tbody>
                 {openReqs.length === 0 ? (
-                  <tr><td colSpan="6" className="text-center text-muted">No open partner requirements available.</td></tr>
+                  <tr><td colSpan="6" className="text-center text-muted py-4">No open partner requirements right now.</td></tr>
                 ) : (
                   openReqs.map((r) => {
                     const draft = offerDraft[r.id] || {};
@@ -322,11 +451,16 @@ function RedistributionV2Panel({ organization }) {
                         b.quantity - (b.reserved_quantity || 0) > 0 &&
                         b.medicine_name.toLowerCase().trim() === (r.medicine_name || "").toLowerCase().trim()
                     );
+                    const maxAvail = matching.reduce((s, b) => s + (b.quantity - (b.reserved_quantity || 0)), 0);
+                    const matchType = matching.length === 0 ? "none" : maxAvail >= r.remaining_quantity ? "exact" : "partial";
                     return (
                       <tr key={r.id}>
-                        <td>#{r.id}</td>
+                        <td className="fw-semibold">#{r.id}</td>
                         <td>
-                          <strong>{r.medicine_name}</strong>
+                          <strong>{r.medicine_name}</strong>{" "}
+                          <span className={`mc-match-pill ${matchType}`}>
+                            {matchType === "exact" ? "EXACT MATCH" : matchType === "partial" ? "PARTIAL MATCH" : "NO STOCK"}
+                          </span>
                           <div className="small text-muted">
                             {[r.composition, r.strength, r.dosage_form, r.packaging].filter(Boolean).join(" · ") || "Standard spec"}
                           </div>
@@ -336,23 +470,29 @@ function RedistributionV2Panel({ organization }) {
                           <div className="small text-muted">{r.city || r.location}</div>
                         </td>
                         <td>
-                          <span className="badge bg-secondary me-1">Req: {r.requested_quantity}</span>
-                          <span className="badge bg-info text-dark me-1">Alloc: {r.allocated_quantity}</span>
-                          <span className="badge bg-warning text-dark">Rem: {r.remaining_quantity}</span>
+                          <div className="small mb-1">
+                            Req <strong>{r.requested_quantity}</strong> · Alloc {r.allocated_quantity} · Rem <strong>{r.remaining_quantity}</strong>
+                          </div>
+                          <div className="progress" style={{ height: "6px", maxWidth: "170px" }}>
+                            <div
+                              className="progress-bar bg-success"
+                              style={{ width: `${Math.min(100, Math.round((r.allocated_quantity / r.requested_quantity) * 100))}%` }}
+                            />
+                          </div>
                         </td>
-                        <td><span className="badge bg-light text-dark border">{r.urgency}</span></td>
+                        <td><span className={`badge ${r.urgency === "CRITICAL" ? "bg-danger" : "bg-light text-dark border"}`}>{r.urgency}</span></td>
                         <td>
                           <div className="d-flex gap-1 align-items-center">
                             <select
                               className="form-select form-select-sm"
-                              style={{ maxWidth: "160px" }}
+                              style={{ maxWidth: "165px" }}
                               value={draft.batch_id || ""}
                               onChange={(e) => setOfferDraft((p) => ({ ...p, [r.id]: { ...draft, batch_id: e.target.value } }))}
                             >
-                              <option value="">Select batch</option>
+                              <option value="">Select matching batch</option>
                               {matching.map((b) => (
                                 <option key={b.id} value={b.id}>
-                                  {b.batch_number} ({b.quantity - (b.reserved_quantity || 0)} avail)
+                                  {b.batch_number} ({b.quantity - (b.reserved_quantity || 0)} avail · exp {b.expiry_date})
                                 </option>
                               ))}
                             </select>
@@ -362,15 +502,15 @@ function RedistributionV2Panel({ organization }) {
                               max={r.remaining_quantity}
                               placeholder="Qty"
                               className="form-control form-control-sm"
-                              style={{ width: "75px" }}
+                              style={{ width: "70px" }}
                               value={draft.qty || ""}
                               onChange={(e) => setOfferDraft((p) => ({ ...p, [r.id]: { ...draft, qty: e.target.value } }))}
                             />
                             <button
                               type="button"
                               className="btn btn-sm btn-primary"
-                              disabled={!draft.batch_id || !draft.qty}
-                              onClick={() => handleOffer(r.id)}
+                              disabled={busy || !draft.batch_id || !draft.qty}
+                              onClick={() => handleOffer(r)}
                             >
                               Offer
                             </button>
@@ -391,42 +531,56 @@ function RedistributionV2Panel({ organization }) {
               <thead>
                 <tr>
                   <th>Req</th>
-                  <th>Medicine</th>
-                  <th>Requested</th>
-                  <th>Allocated</th>
-                  <th>Reserved</th>
-                  <th>Dispatched</th>
-                  <th>Received</th>
+                  <th>Medicine &amp; Specs</th>
+                  <th>Fulfilment Progress</th>
+                  <th>Pending Offers</th>
                   <th>Remaining</th>
                   <th>Status</th>
-                  <th>Chat</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {myReqs.length === 0 ? (
-                  <tr><td colSpan="10" className="text-center text-muted">No requirements published yet.</td></tr>
+                {filteredMyReqs.length === 0 ? (
+                  <tr><td colSpan="7" className="text-center text-muted py-4">No matching requirements found.</td></tr>
                 ) : (
-                  myReqs.map((r) => (
-                    <tr key={r.id}>
-                      <td>#{r.id}</td>
-                      <td>
-                        <strong>{r.medicine_name}</strong>
-                        <div className="small text-muted">{[r.strength, r.dosage_form].filter(Boolean).join(" · ")}</div>
-                      </td>
-                      <td>{r.requested_quantity}</td>
-                      <td>{r.allocated_quantity}</td>
-                      <td>{r.reserved_quantity}</td>
-                      <td>{r.dispatched_quantity}</td>
-                      <td>{r.received_quantity}</td>
-                      <td><strong>{r.remaining_quantity}</strong></td>
-                      <td><span className="badge bg-info text-dark">{r.status}</span></td>
-                      <td>
-                        <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => setActiveThreadId(r.id)}>
-                          Messages
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  filteredMyReqs.map((r) => {
+                    const rcvPct = Math.min(100, Math.round(((r.received_quantity || 0) / r.requested_quantity) * 100));
+                    const allocPct = Math.min(100, Math.round(((r.allocated_quantity || 0) / r.requested_quantity) * 100));
+                    const linkedTransfer = transfers.find((t) => t.request_id === r.id);
+                    return (
+                      <tr key={r.id}>
+                        <td className="fw-semibold">#{r.id}</td>
+                        <td>
+                          <strong>{r.medicine_name}</strong>
+                          <div className="small text-muted">{[r.strength, r.dosage_form, r.packaging].filter(Boolean).join(" · ")}</div>
+                        </td>
+                        <td style={{ minWidth: "200px" }}>
+                          <div className="small mb-1">
+                            Req {r.requested_quantity} · Alloc {r.allocated_quantity} · Disp {r.dispatched_quantity} · Rcv {r.received_quantity}
+                          </div>
+                          <div className="progress" style={{ height: "7px" }}>
+                            <div className="progress-bar bg-success" style={{ width: `${rcvPct}%` }} />
+                            <div className="progress-bar bg-info" style={{ width: `${Math.max(0, allocPct - rcvPct)}%` }} />
+                          </div>
+                        </td>
+                        <td>{r.pending_offers_count || 0}</td>
+                        <td><strong>{r.remaining_quantity}</strong></td>
+                        <td><span className={`badge ${statusBadgeClass(r.status)}`}>{r.status}</span></td>
+                        <td>
+                          <div className="d-flex gap-1">
+                            {linkedTransfer && (
+                              <button type="button" className="btn btn-sm btn-success" onClick={() => setTrackedTransferId(linkedTransfer.id)}>
+                                Track
+                              </button>
+                            )}
+                            <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => setActiveThreadId(r.id)}>
+                              Thread
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -441,56 +595,57 @@ function RedistributionV2Panel({ organization }) {
                   <th>Alloc</th>
                   <th>Req</th>
                   <th>Medicine / Batch</th>
-                  <th>From → To</th>
+                  <th>Supplier → Requester</th>
                   <th>Qty</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {allocations.length === 0 ? (
-                  <tr><td colSpan="7" className="text-center text-muted">No offers or allocations yet.</td></tr>
+                {filteredAllocs.length === 0 ? (
+                  <tr><td colSpan="7" className="text-center text-muted py-4">No offers or allocations match your filters.</td></tr>
                 ) : (
-                  allocations.map((a) => {
+                  filteredAllocs.map((a) => {
                     const isRequester = a.requesting_organization_id === organization?.id;
                     const isSender = a.offering_organization_id === organization?.id;
                     const cd = counterDraft[a.id] || {};
                     return (
                       <tr key={a.id}>
                         <td>#{a.id}</td>
+                        <td>#{a.request_id}</td>
                         <td>
-                          <button type="button" className="btn btn-link btn-sm p-0" onClick={() => setActiveThreadId(a.request_id)}>
-                            #{a.request_id}
-                          </button>
-                        </td>
-                        <td>
-                          {a.medicine_name}
-                          <div className="small text-muted">Batch {a.batch_number}</div>
+                          <strong>{a.medicine_name}</strong>
+                          <div className="small text-muted">Batch {a.batch_number} · Exp {a.expiry_date || "—"}</div>
                         </td>
                         <td className="small">{a.offering_organization_name} → {a.requesting_organization_name}</td>
                         <td>
-                          {a.allocated_quantity}
+                          <strong>{a.allocated_quantity}</strong>
                           {a.counter_quantity && <div className="small text-warning">Counter: {a.counter_quantity}</div>}
                         </td>
                         <td>
-                          <span className="badge bg-secondary">{a.status}</span>
-                          {a.stock_reserved && !a.stock_deducted && <div className="small text-success">Reserved</div>}
+                          <span className={`badge ${statusBadgeClass(a.status)}`}>{a.status}</span>
+                          {a.stock_reserved && !a.stock_deducted && <div className="small text-success fw-semibold">Reserved</div>}
                         </td>
                         <td>
                           <div className="d-flex flex-wrap gap-1 align-items-center">
                             {isRequester && ["AWAITING_APPROVAL", "COUNTERED"].includes(a.status) && (
                               <>
-                                <button type="button" className="btn btn-sm btn-success" onClick={() => runAction(() => acceptAllocationV2(a.id), "Offer accepted and stock reserved.")}>Accept</button>
-                                <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => runAction(() => rejectAllocationV2(a.id), "Offer rejected.")}>Reject</button>
+                                <button type="button" className="btn btn-sm btn-success" disabled={busy} onClick={() => handleAccept(a)}>Accept</button>
+                                <button type="button" className="btn btn-sm btn-outline-danger" disabled={busy} onClick={() => runAction(() => rejectAllocationV2(a.id), `Offer #${a.id} declined`)}>Decline</button>
                                 <input type="number" min="1" placeholder="Ctr" className="form-control form-control-sm" style={{ width: "60px" }} value={cd.qty || ""} onChange={(e) => setCounterDraft((p) => ({ ...p, [a.id]: { ...cd, qty: e.target.value } }))} />
-                                <button type="button" className="btn btn-sm btn-outline-warning" disabled={!cd.qty} onClick={() => handleCounter(a.id)}>Counter</button>
+                                <button type="button" className="btn btn-sm btn-outline-warning" disabled={busy || !cd.qty} onClick={() => runAction(() => counterAllocationV2(a.id, { counter_quantity: Number(cd.qty) }), `Counter-offer sent for #${a.id}`)}>Counter</button>
                               </>
                             )}
                             {isSender && a.status === "COUNTERED" && (
-                              <button type="button" className="btn btn-sm btn-primary" onClick={() => runAction(() => acceptCounterAllocationV2(a.id), "Counter quantity confirmed.")}>Accept Counter</button>
+                              <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => runAction(() => acceptCounterAllocationV2(a.id), `Counter quantity accepted on #${a.id}`)}>Accept Counter</button>
                             )}
                             {["AWAITING_APPROVAL", "COUNTERED", "APPROVED"].includes(a.status) && (
-                              <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => runAction(() => cancelAllocationV2(a.id), "Allocation cancelled and reservation released.")}>Cancel</button>
+                              <button type="button" className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={() => runAction(() => cancelAllocationV2(a.id), `Allocation #${a.id} cancelled and reservation released`)}>Cancel</button>
+                            )}
+                            {a.transfer_id && (
+                              <button type="button" className="btn btn-sm btn-primary" onClick={() => setTrackedTransferId(a.transfer_id)}>
+                                Track #{a.transfer_id}
+                              </button>
                             )}
                             <button type="button" className="btn btn-sm btn-outline-info" onClick={() => setActiveThreadId(a.request_id)}>Chat</button>
                           </div>
@@ -511,62 +666,38 @@ function RedistributionV2Panel({ organization }) {
                 <tr>
                   <th>Transfer</th>
                   <th>Req / Medicine</th>
-                  <th>Sender → Recipient</th>
-                  <th>Allocated / Dispatched / Received</th>
+                  <th>Supplier → Recipient</th>
+                  <th>Accepted / Dispatched / Received</th>
                   <th>Status</th>
-                  <th>Dispatch / Receipt Verification</th>
+                  <th>Tracking &amp; Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {transfers.length === 0 ? (
-                  <tr><td colSpan="6" className="text-center text-muted">No transfers created yet.</td></tr>
+                {filteredTransfers.length === 0 ? (
+                  <tr><td colSpan="6" className="text-center text-muted py-4">No transfers match your filters.</td></tr>
                 ) : (
-                  transfers.map((t) => {
-                    const isSender = t.sender_organization_id === organization?.id;
-                    const isRecipient = t.recipient_organization_id === organization?.id;
-                    const dd = dispatchDraft[t.id] || { qty: t.allocated_quantity };
-                    const rd = receiptDraft[t.id] || {
-                      received: Math.max(0, t.dispatched_quantity - t.received_quantity - t.damaged_quantity - t.missing_quantity),
-                      damaged: 0,
-                      missing: 0,
-                    };
-                    return (
-                      <tr key={t.id}>
-                        <td>#{t.id}</td>
-                        <td>
-                          Req #{t.request_id} · {t.medicine_name}
-                          <div className="small text-muted">Batch {t.batch_number}</div>
-                        </td>
-                        <td className="small">{t.sender_name} → {t.recipient_name}</td>
-                        <td className="small">
-                          Alloc: {t.allocated_quantity} | Disp: {t.dispatched_quantity} | Rcv: {t.received_quantity}
-                          {(t.damaged_quantity > 0 || t.missing_quantity > 0) && (
-                            <div className="text-danger">Dmg: {t.damaged_quantity}, Miss: {t.missing_quantity}</div>
-                          )}
-                        </td>
-                        <td><span className="badge bg-info text-dark">{t.status}</span></td>
-                        <td>
-                          {isSender && t.status === "APPROVED" && (
-                            <div className="d-flex flex-wrap gap-1">
-                              <input type="number" min="1" max={t.allocated_quantity} className="form-control form-control-sm" style={{ width: "65px" }} value={dd.qty ?? ""} onChange={(e) => setDispatchDraft((p) => ({ ...p, [t.id]: { ...dd, qty: e.target.value } }))} />
-                              <input type="text" placeholder="Carrier" className="form-control form-control-sm" style={{ width: "90px" }} value={dd.carrier || ""} onChange={(e) => setDispatchDraft((p) => ({ ...p, [t.id]: { ...dd, carrier: e.target.value } }))} />
-                              <input type="text" placeholder="Tracking Ref" className="form-control form-control-sm" style={{ width: "95px" }} value={dd.ref || ""} onChange={(e) => setDispatchDraft((p) => ({ ...p, [t.id]: { ...dd, ref: e.target.value } }))} />
-                              <button type="button" className="btn btn-sm btn-primary" onClick={() => handleDispatch(t.id)}>Record Dispatch</button>
-                            </div>
-                          )}
-                          {isRecipient && ["DISPATCHED", "IN_TRANSIT", "RECEIVED"].includes(t.status) && (
-                            <div className="d-flex flex-wrap gap-1">
-                              <input type="number" min="0" placeholder="Rcv" title="Received qty" className="form-control form-control-sm" style={{ width: "60px" }} value={rd.received ?? 0} onChange={(e) => setReceiptDraft((p) => ({ ...p, [t.id]: { ...rd, received: e.target.value } }))} />
-                              <input type="number" min="0" placeholder="Dmg" title="Damaged qty" className="form-control form-control-sm" style={{ width: "60px" }} value={rd.damaged ?? 0} onChange={(e) => setReceiptDraft((p) => ({ ...p, [t.id]: { ...rd, damaged: e.target.value } }))} />
-                              <input type="number" min="0" placeholder="Miss" title="Missing qty" className="form-control form-control-sm" style={{ width: "60px" }} value={rd.missing ?? 0} onChange={(e) => setReceiptDraft((p) => ({ ...p, [t.id]: { ...rd, missing: e.target.value } }))} />
-                              <button type="button" className="btn btn-sm btn-success" onClick={() => handleReceipt(t.id)}>Confirm Receipt</button>
-                            </div>
-                          )}
-                          <button type="button" className="btn btn-sm btn-link p-0 ms-1" onClick={() => setActiveThreadId(t.request_id)}>Thread</button>
-                        </td>
-                      </tr>
-                    );
-                  })
+                  filteredTransfers.map((t) => (
+                    <tr key={t.id}>
+                      <td className="fw-semibold">#{t.id}</td>
+                      <td>
+                        <strong>{t.medicine_name}</strong>
+                        <div className="small text-muted">Req #{t.request_id} · Batch {t.batch_number}</div>
+                      </td>
+                      <td className="small">{t.sender_name} → {t.recipient_name}</td>
+                      <td className="small">
+                        <strong>{t.allocated_quantity}</strong> / {t.dispatched_quantity} / <strong style={{ color: "#0f766e" }}>{t.received_quantity}</strong>
+                        {(t.damaged_quantity > 0 || t.missing_quantity > 0) && (
+                          <div className="text-danger">Dmg: {t.damaged_quantity}, Miss: {t.missing_quantity}</div>
+                        )}
+                      </td>
+                      <td><span className={`badge ${statusBadgeClass(t.status)}`}>{t.status}</span></td>
+                      <td>
+                        <button type="button" className="btn btn-sm btn-success" onClick={() => setTrackedTransferId(t.id)}>
+                          Open Live Tracking
+                        </button>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>
@@ -581,14 +712,16 @@ function RedistributionV2Panel({ organization }) {
               </thead>
               <tbody>
                 {movements.length === 0 ? (
-                  <tr><td colSpan="6" className="text-center text-muted">No stock movements recorded yet.</td></tr>
+                  <tr><td colSpan="6" className="text-center text-muted py-4">No stock movements recorded yet.</td></tr>
                 ) : (
                   movements.map((mv) => (
                     <tr key={mv.id}>
                       <td className="small">{mv.created_at ? new Date(mv.created_at).toLocaleString() : "—"}</td>
                       <td><code>{mv.movement_type}</code></td>
                       <td>#{mv.batch_id}</td>
-                      <td>{mv.quantity_delta >= 0 ? `+${mv.quantity_delta}` : mv.quantity_delta}</td>
+                      <td className={mv.quantity_delta < 0 ? "text-danger fw-semibold" : mv.quantity_delta > 0 ? "text-success fw-semibold" : ""}>
+                        {mv.quantity_delta >= 0 ? `+${mv.quantity_delta}` : mv.quantity_delta}
+                      </td>
                       <td>{mv.reserved_delta >= 0 ? `+${mv.reserved_delta}` : mv.reserved_delta}</td>
                       <td className="small">{mv.notes}</td>
                     </tr>
@@ -604,6 +737,16 @@ function RedistributionV2Panel({ organization }) {
             requestId={activeThreadId}
             currentOrgId={organization?.id}
             onClose={() => setActiveThreadId(null)}
+          />
+        )}
+
+        {trackedTransfer && (
+          <TransferTimelineModal
+            transfer={trackedTransfer}
+            request={trackedRequest}
+            currentOrg={organization}
+            onClose={() => setTrackedTransferId(null)}
+            onUpdated={refresh}
           />
         )}
       </div>

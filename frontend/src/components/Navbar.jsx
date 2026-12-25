@@ -11,7 +11,7 @@ const ROLE_DISPLAY = {
   PLATFORM_ADMIN: "Platform Admin",
 };
 
-function Navbar({ organization, onLogout }) {
+function Navbar({ organization, onLogout, onNavigate }) {
   const { t } = useI18n();
   const displayName = organization?.name || "Organization";
   const roleLabel =
@@ -37,7 +37,7 @@ function Navbar({ organization, onLogout }) {
           {verified ? t("status.verified") : t("status.pending")}
         </span>
 
-        <NotificationBell />
+        <NotificationBell organization={organization} onNavigate={onNavigate} />
 
         <div className="profile">
 

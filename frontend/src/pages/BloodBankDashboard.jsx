@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import ActionConfirmationCard from "../components/ActionConfirmationCard";
 import {
   getBloodBankReference,
   getBloodRequests,
@@ -29,7 +30,8 @@ function BloodBankDashboard({ organization }) {
   });
   const [respDraft, setRespDraft] = useState({});
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [confirmation, setConfirmation] = useState(null);
+  const [busy, setBusy] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -69,46 +71,76 @@ function BloodBankDashboard({ organization }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       const res = await upsertBloodAvailability({
         ...form,
         available_units: Number(form.available_units),
       });
-      setNotice(`Updated ${res.blood_group} ${res.component_type} → ${res.available_units} units (${res.freshness}).`);
+      setConfirmation({
+        title: `Confirmed Availability Published`,
+        subtitle: "Verified hospitals and NGOs can now view this timestamped availability.",
+        details: [
+          { label: "Blood Group", value: res.blood_group },
+          { label: "Component", value: res.component_type },
+          { label: "Units", value: res.available_units },
+          { label: "Freshness", value: res.freshness },
+        ],
+      });
       await loadData();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleRemove = async (id) => {
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       await removeBloodAvailability(id);
-      setNotice(`Availability record #${id} removed.`);
+      setConfirmation({ title: `Availability Record #${id} Removed`, subtitle: "No longer shown to hospitals or NGOs.", details: [] });
       await loadData();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleRespond = async (requestId) => {
+    if (busy) return;
     const draft = respDraft[requestId] || { status: "CAN_SUPPLY", units: 1 };
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       const res = await respondToBloodRequest(requestId, {
         response_status: draft.status || "CAN_SUPPLY",
         offered_units: Number(draft.units || 0),
         notes: draft.notes || null,
       });
-      setNotice(`Response (${res.response_status}) sent for emergency blood request #${requestId}.`);
+      setConfirmation({
+        title: `Response Sent for Emergency Request #${requestId}`,
+        subtitle: "The requesting hospital has been notified.",
+        details: [
+          { label: "Request ID", value: `#${requestId}` },
+          { label: "Response", value: res.response_status },
+          { label: "Offered Units", value: res.offered_units },
+          { label: "Request Status", value: res.request_status },
+        ],
+      });
       await loadData();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -139,7 +171,7 @@ function BloodBankDashboard({ organization }) {
       )}
 
       {error && <div className="alert alert-danger py-2">{error}</div>}
-      {notice && <div className="alert alert-success py-2">{notice}</div>}
+      {confirmation && <ActionConfirmationCard {...confirmation} onDismiss={() => setConfirmation(null)} />}
 
       <section className="card mb-3">
         <div className="card-header"><strong>Publish / Update Confirmed Blood Availability</strong></div>

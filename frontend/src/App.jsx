@@ -159,7 +159,7 @@ function MainLayout() {
         <Sidebar activePage={activePage} setActivePage={setActivePage} organization={organization} />
 
         <main className="main-section">
-          <Navbar organization={organization} onLogout={handleLogout} />
+          <Navbar organization={organization} onLogout={handleLogout} onNavigate={setActivePage} />
           <div className="content-area">{currentView}</div>
         </main>
       </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import ActionConfirmationCard from "../components/ActionConfirmationCard";
 import {
   createBloodRequest,
   createNgoAssistanceRequest,
@@ -25,7 +26,8 @@ function NgoDashboard() {
   const [messages, setMessages] = useState([]);
   const [msgText, setMsgText] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [confirmation, setConfirmation] = useState(null);
+  const [busy, setBusy] = useState(false);
 
   const [aForm, setAForm] = useState({
     assistance_type: "CAMP_ARRANGEMENT",
@@ -119,56 +121,105 @@ function NgoDashboard() {
 
   const handleCreateAssistance = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       const res = await createNgoAssistanceRequest({
         ...aForm,
         required_by_date: aForm.required_by_date || null,
       });
-      setNotice(`Assistance request '${res.title}' published for verified organizations.`);
+      setConfirmation({
+        title: `Assistance Request #${res.id} Published`,
+        subtitle: "Verified hospitals, blood banks, pharmacies, and NGOs can now respond.",
+        details: [
+          { label: "Request ID", value: `#${res.id}` },
+          { label: "Title", value: res.title },
+          { label: "Type", value: res.assistance_type },
+          { label: "Status", value: res.status },
+        ],
+      });
       setAForm({ assistance_type: "CAMP_ARRANGEMENT", title: "", description: "", location: "", city: "", required_by_date: "", urgency: "NORMAL" });
       await loadAll();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleCreateCamp = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       const res = await createNgoCamp({ ...campForm, event_date: campForm.event_date || null });
-      setNotice(`Camp '${res.title}' published.`);
+      setConfirmation({
+        title: `Camp '${res.title}' Published`,
+        subtitle: "Visible to partner organizations for coordination.",
+        details: [
+          { label: "Camp ID", value: `#${res.id}` },
+          { label: "Status", value: res.status },
+        ],
+      });
       setCampForm({ title: "", camp_type: "BLOOD_DRIVE", service_area: "", event_date: "" });
       await loadAll();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleLead = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       await submitNgoBloodLead({ ...leadForm, available_units: Number(leadForm.available_units) });
-      setNotice("Unverified availability lead submitted. Clearly marked as NGO_LEAD_UNVERIFIED (not confirmed stock).");
+      setConfirmation({
+        title: "Unverified Availability Lead Logged",
+        subtitle: "Clearly marked as NGO_LEAD_UNVERIFIED — never displayed as confirmed blood-bank inventory.",
+        details: [
+          { label: "Group", value: leadForm.blood_group },
+          { label: "Component", value: leadForm.component_type },
+          { label: "Label", value: "NGO_LEAD_UNVERIFIED" },
+        ],
+      });
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleCommunityBloodReq = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       const res = await createBloodRequest({ ...reqBloodForm, required_units: Number(reqBloodForm.required_units) });
-      setNotice(`Community blood requirement #${res.id} submitted to verified blood banks.`);
+      setConfirmation({
+        title: `Community Blood Requirement #${res.id} Submitted`,
+        subtitle: "Verified blood banks can review and respond.",
+        details: [
+          { label: "Request ID", value: `#${res.id}` },
+          { label: "Blood Group", value: res.blood_group },
+          { label: "Component", value: res.component_type },
+          { label: "Quantity", value: `${res.required_units} units` },
+        ],
+      });
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -188,7 +239,7 @@ function NgoDashboard() {
       </div>
 
       {error && <div className="alert alert-danger py-2">{error}</div>}
-      {notice && <div className="alert alert-success py-2">{notice}</div>}
+      {confirmation && <ActionConfirmationCard {...confirmation} onDismiss={() => setConfirmation(null)} />}
 
       <ul className="nav nav-tabs mb-3">
         <li className="nav-item"><button className={`nav-link ${tab === "assistance" ? "active" : ""}`} onClick={() => setTab("assistance")}>Assistance Requests ({assistance.length})</button></li>

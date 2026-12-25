@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import ActionConfirmationCard from "../components/ActionConfirmationCard";
 import {
   confirmSpecialistEngagement,
   createBloodRequest,
@@ -30,7 +31,8 @@ function HospitalDashboard({ organization }) {
   const [bloodFilter, setBloodFilter] = useState({ blood_group: "", component_type: "", city: "" });
   const [specFilter, setSpecFilter] = useState({ specialty: "", city: "", mode: "" });
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [confirmation, setConfirmation] = useState(null);
+  const [busy, setBusy] = useState(false);
 
   const [bForm, setBForm] = useState({
     blood_group: "O+",
@@ -95,27 +97,53 @@ function HospitalDashboard({ organization }) {
 
   const handleBloodRequest = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       const res = await createBloodRequest({
         ...bForm,
         required_units: Number(bForm.required_units),
       });
-      setNotice(`Emergency blood request #${res.id} submitted (${res.blood_group} ${res.component_type}).`);
+      setConfirmation({
+        title: `Emergency Blood Request #${res.id} Submitted`,
+        subtitle: "Verified blood banks can now review and respond to this requirement.",
+        details: [
+          { label: "Request ID", value: `#${res.id}` },
+          { label: "Blood Group", value: res.blood_group },
+          { label: "Component", value: res.component_type },
+          { label: "Quantity", value: `${res.required_units} units` },
+          { label: "Urgency", value: res.urgency },
+          { label: "Status", value: res.status },
+        ],
+      });
       await loadAll();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleSpecialistRequest = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       const res = await createSpecialistRequest(sForm);
-      setNotice(`Emergency specialist request #${res.id} created. Candidate matches found: ${res.matched_candidates}.`);
+      setConfirmation({
+        title: `Emergency Specialist Request #${res.id} Created`,
+        subtitle: "Candidate matches are recommendations only. Hospital authorities confirm any engagement.",
+        details: [
+          { label: "Request ID", value: `#${res.id}` },
+          { label: "Specialty", value: res.specialty },
+          { label: "Status", value: res.status },
+          { label: "Verified Matches", value: `${res.matched_candidates}` },
+        ],
+      });
       setSForm({
         specialty: "",
         subspecialty: "",
@@ -128,6 +156,8 @@ function HospitalDashboard({ organization }) {
       await loadAll();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -142,17 +172,30 @@ function HospitalDashboard({ organization }) {
   };
 
   const handleConfirm = async (responseId, fee) => {
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setNotice("");
+    setConfirmation(null);
     try {
       const res = await confirmSpecialistEngagement(responseId, {
         agreed_fee_amount: fee ?? undefined,
         payment_responsibility: "Hospital",
       });
-      setNotice(`Engagement confirmed (status: ${res.status}, payment tracking: ${res.payment_status}).`);
+      setConfirmation({
+        title: `Specialist Engagement Confirmed`,
+        subtitle: "Fee tracking is recorded for reference only; no payment is processed inside MedConnect.",
+        details: [
+          { label: "Request ID", value: `#${res.request_id}` },
+          { label: "Status", value: res.status },
+          { label: "Payment Status", value: res.payment_status },
+          { label: "Agreed Fee", value: res.agreed_fee_amount != null ? `INR ${res.agreed_fee_amount}` : "Not set" },
+        ],
+      });
       await loadAll();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -160,7 +203,11 @@ function HospitalDashboard({ organization }) {
     setError("");
     try {
       await updateSpecialistPaymentStatus(responseId, { payment_status: status });
-      setNotice(`Payment tracking updated to ${status}. No payment is processed by MedConnect.`);
+      setConfirmation({
+        title: `Payment Status Updated to ${status}`,
+        subtitle: "External tracking only — no payment processed by MedConnect.",
+        details: [],
+      });
       await loadAll();
     } catch (err) {
       setError(err.message);
@@ -184,7 +231,7 @@ function HospitalDashboard({ organization }) {
       </div>
 
       {error && <div className="alert alert-danger py-2">{error}</div>}
-      {notice && <div className="alert alert-success py-2">{notice}</div>}
+      {confirmation && <ActionConfirmationCard {...confirmation} onDismiss={() => setConfirmation(null)} />}
 
       <ul className="nav nav-tabs mb-3">
         <li className="nav-item">
