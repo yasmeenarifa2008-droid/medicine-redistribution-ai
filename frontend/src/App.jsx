@@ -21,9 +21,22 @@ import Redistribution from "./pages/Redistribution";
 import Reports from "./pages/Reports";
 import AIAssistant from "./pages/AIAssistant";
 import OrganizationProfile from "./pages/OrganizationProfile";
+import HospitalDashboard from "./pages/HospitalDashboard";
+import BloodBankDashboard from "./pages/BloodBankDashboard";
+import NgoDashboard from "./pages/NgoDashboard";
+import SpecialistPortal from "./pages/SpecialistPortal";
+import { I18nProvider } from "./i18n/I18nContext";
 import { getCurrentOrganization, logoutOrganization } from "./services/api";
 
 import "./auth.css";
+
+function defaultPageForRole(role) {
+  const r = (role || "PHARMACY").toUpperCase();
+  if (r === "HOSPITAL") return "Hospital Coordination";
+  if (r === "BLOOD_BANK") return "Blood Bank";
+  if (r === "NGO") return "NGO Hub";
+  return "Dashboard";
+}
 
 function ProtectedRoute({ children }) {
   const [authorized, setAuthorized] = useState(null);
@@ -68,14 +81,21 @@ function ProtectedRoute({ children }) {
 
 function MainLayout() {
   const navigate = useNavigate();
-  const [activePage, setActivePage] = useState("Dashboard");
-  const [organization] = useState(() => {
+  const [organization, setOrganization] = useState(() => {
     try {
       return JSON.parse(sessionStorage.getItem("organization") || "null");
     } catch {
       return null;
     }
   });
+  const role = (organization?.role || "PHARMACY").toUpperCase();
+  const [activePage, setActivePage] = useState(() => defaultPageForRole(role));
+
+  const handleOrganizationUpdated = (updatedOrg) => {
+    if (!updatedOrg) return;
+    setOrganization(updatedOrg);
+    sessionStorage.setItem("organization", JSON.stringify(updatedOrg));
+  };
 
   const handleLogout = async () => {
     let notice = "";
@@ -91,29 +111,59 @@ function MainLayout() {
     }
   };
 
-  const pages = {
-    Dashboard: <Dashboard />,
-    Organizations: <Organizations />,
-    "Organization Profile": <OrganizationProfile />,
-    Inventory: <Inventory />,
-    "Expiry Alerts": <ExpiryAlerts />,
-    "Demand Forecasting": <Forecast organization={organization} />,
-    Redistribution: <Redistribution organization={organization} />,
+  const commonPages = {
+    Organizations: <Organizations organization={organization} />,
+    "Organization Profile": (
+      <OrganizationProfile
+        organization={organization}
+        onOrganizationUpdated={handleOrganizationUpdated}
+      />
+    ),
     "AI Insights": <AIAssistant organization={organization} />,
     Reports: <Reports organization={organization} />,
   };
 
-  return (
-    <div className="app-container">
-      <Sidebar activePage={activePage} setActivePage={setActivePage} />
+  let rolePages;
+  if (role === "HOSPITAL") {
+    rolePages = {
+      "Hospital Coordination": <HospitalDashboard organization={organization} />,
+      ...commonPages,
+    };
+  } else if (role === "BLOOD_BANK") {
+    rolePages = {
+      "Blood Bank": <BloodBankDashboard organization={organization} />,
+      ...commonPages,
+    };
+  } else if (role === "NGO") {
+    rolePages = {
+      "NGO Hub": <NgoDashboard organization={organization} />,
+      ...commonPages,
+    };
+  } else {
+    rolePages = {
+      Dashboard: <Dashboard organization={organization} />,
+      Inventory: <Inventory organization={organization} />,
+      "Expiry Alerts": <ExpiryAlerts organization={organization} />,
+      "Demand Forecasting": <Forecast organization={organization} />,
+      Redistribution: <Redistribution organization={organization} />,
+      ...commonPages,
+    };
+  }
 
-      <main className="main-section">
-        <Navbar organization={organization} onLogout={handleLogout} />
-        <div className="content-area">
-          {pages[activePage] || <Dashboard />}
-        </div>
-      </main>
-    </div>
+  const fallbackPage = defaultPageForRole(role);
+  const currentView = rolePages[activePage] || rolePages[fallbackPage];
+
+  return (
+    <I18nProvider initialLanguage={organization?.preferred_language}>
+      <div className="app-container">
+        <Sidebar activePage={activePage} setActivePage={setActivePage} organization={organization} />
+
+        <main className="main-section">
+          <Navbar organization={organization} onLogout={handleLogout} />
+          <div className="content-area">{currentView}</div>
+        </main>
+      </div>
+    </I18nProvider>
   );
 }
 
@@ -125,6 +175,7 @@ function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/admin" element={<AdminReview />} />
+        <Route path="/specialist" element={<SpecialistPortal />} />
         <Route
           path="/dashboard"
           element={

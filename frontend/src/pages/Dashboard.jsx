@@ -10,6 +10,8 @@ import {
 } from "chart.js";
 import { Bar } from "react-chartjs-2";
 import {
+  getAgentMetrics,
+  getAgentRecommendations,
   getExpiryAlerts,
   getInventory,
   getRedistributionRequests,
@@ -36,6 +38,8 @@ function Dashboard() {
   const [inventory, setInventory] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [requests, setRequests] = useState([]);
+  const [metrics, setMetrics] = useState(null);
+  const [recommendations, setRecommendations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -43,15 +47,19 @@ function Dashboard() {
     setLoading(true);
     setError("");
     try {
-      const [inventoryResponse, alertResponse, requestResponse] =
+      const [inventoryResponse, alertResponse, requestResponse, metricRes, recRes] =
         await Promise.all([
           getInventory(),
           getExpiryAlerts(),
           getRedistributionRequests(),
+          getAgentMetrics().catch(() => null),
+          getAgentRecommendations().catch(() => ({ recommendations: [] })),
         ]);
       setInventory(inventoryResponse);
       setAlerts(alertResponse.alerts);
       setRequests(requestResponse.requests);
+      if (metricRes) setMetrics(metricRes);
+      setRecommendations(recRes?.recommendations || []);
     } catch (loadError) {
       setError(loadError.message);
     } finally {
@@ -63,16 +71,20 @@ function Dashboard() {
     let active = true;
     const load = async () => {
       try {
-        const [inventoryResponse, alertResponse, requestResponse] =
+        const [inventoryResponse, alertResponse, requestResponse, metricRes, recRes] =
           await Promise.all([
             getInventory(),
             getExpiryAlerts(),
             getRedistributionRequests(),
+            getAgentMetrics().catch(() => null),
+            getAgentRecommendations().catch(() => ({ recommendations: [] })),
           ]);
         if (!active) return;
         setInventory(inventoryResponse);
         setAlerts(alertResponse.alerts);
         setRequests(requestResponse.requests);
+        if (metricRes) setMetrics(metricRes);
+        setRecommendations(recRes?.recommendations || []);
       } catch (loadError) {
         if (active) setError(loadError.message);
       } finally {
@@ -237,6 +249,36 @@ function Dashboard() {
           </table>
         </div>
       </section>
+
+      {(metrics || recommendations.length > 0) && (
+        <section className="dashboard-card mt-4">
+          <h3>Coordination Metrics &amp; Advisory Recommendations</h3>
+          <p className="small text-muted">
+            Computed from live authorized database records. Human approval is required for all actions.
+          </p>
+          {metrics && (
+            <div className="d-flex flex-wrap gap-2 mb-3">
+              <span className="badge bg-light text-dark border p-2">Requested: {metrics.medicine_requested_units}</span>
+              <span className="badge bg-light text-dark border p-2">Allocated: {metrics.quantity_allocated_units}</span>
+              <span className="badge bg-light text-dark border p-2">Dispatched: {metrics.quantity_dispatched_units}</span>
+              <span className="badge bg-light text-dark border p-2">Received: {metrics.quantity_received_units}</span>
+              <span className="badge bg-warning text-dark p-2">Outstanding: {metrics.outstanding_units}</span>
+              <span className="badge bg-info text-dark p-2">Verified Specialists: {metrics.verified_specialists_available}</span>
+            </div>
+          )}
+          {recommendations.length > 0 && (
+            <ul className="list-group list-group-flush">
+              {recommendations.map((rec, idx) => (
+                <li key={idx} className="list-group-item px-0">
+                  <strong>{rec.title}</strong>{" "}
+                  <span className="badge bg-secondary ms-1">{rec.priority}</span>
+                  <div className="small text-muted">{rec.explanation}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </div>
   );
 }

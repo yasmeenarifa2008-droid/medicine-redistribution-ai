@@ -32,8 +32,9 @@ def migrate_legacy_organizations(engine: Engine) -> None:
         if {"location", "contact_email"}.issubset(columns) and not {
             "email",
             "address",
-            "city",
-        }.intersection(columns):
+        }.intersection(columns) and (
+            "city" not in columns or "role" in columns or "address_line" in columns
+        ):
             connection.rollback()
             return
 
@@ -444,3 +445,307 @@ def migrate_open_redistribution_requests(engine: Engine) -> None:
         )
         cursor.close()
         connection.close()
+
+
+def _column_names(inspector, table_name: str) -> set[str]:
+    if not inspector.has_table(table_name):
+        return set()
+    return {column["name"] for column in inspector.get_columns(table_name)}
+
+
+def migrate_phase1_organization_profile(engine: Engine) -> None:
+    """Safely add role, verification status, contact, address, and language columns."""
+    from app.constants import normalize_role
+
+    inspector = inspect(engine)
+    if not inspector.has_table("organizations"):
+        return
+
+    columns = _column_names(inspector, "organizations")
+    is_sqlite = engine.dialect.name == "sqlite"
+
+    additions = [
+        ("role", "VARCHAR(30) NOT NULL DEFAULT 'PHARMACY'"),
+        ("address_line", "VARCHAR(250)"),
+        ("city", "VARCHAR(100)"),
+        ("state", "VARCHAR(100)"),
+        ("country", "VARCHAR(100) DEFAULT 'India'"),
+        ("postal_code", "VARCHAR(20)"),
+        ("contact_person_name", "VARCHAR(120)"),
+        ("contact_designation", "VARCHAR(120)"),
+        ("operating_hours", "VARCHAR(120)"),
+        ("preferred_language", "VARCHAR(10) NOT NULL DEFAULT 'en'"),
+        ("verification_status", "VARCHAR(20) NOT NULL DEFAULT 'PENDING'"),
+        ("last_inventory_update", "DATETIME"),
+        ("created_at", "DATETIME"),
+        ("updated_at", "DATETIME"),
+        ("verified_at", "DATETIME"),
+        ("verified_by_admin_id", "INTEGER"),
+    ]
+
+    with engine.begin() as connection:
+        for col_name, col_type in additions:
+            if col_name not in columns:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE organizations ADD COLUMN {col_name} {col_type}"
+                )
+
+        # Backfill canonical roles and verification_status for existing rows
+        rows = connection.exec_driver_sql(
+            "SELECT id, organization_type, role, is_verified, is_active, verification_status "
+            "FROM organizations"
+        ).fetchall()
+        for row in rows:
+            org_id, org_type, existing_role, is_verified, is_active, existing_vstatus = row
+            canonical_role = normalize_role(existing_role if existing_role and existing_role != "PHARMACY" else None, org_type)
+            if existing_role is None or existing_role.strip() == "":
+                canonical_role = normalize_role(None, org_type)
+            if is_verified:
+                v_status = "VERIFIED"
+            elif is_active is False or is_active == 0:
+                v_status = "REJECTED"
+            else:
+                v_status = "PENDING"
+            if existing_role != canonical_role or existing_vstatus not in {"PENDING", "VERIFIED", "REJECTED", "SUSPENDED"} or existing_vstatus != v_status:
+                connection.exec_driver_sql(
+                    "UPDATE organizations SET role = :role, verification_status = :vstatus WHERE id = :id"
+                    if not is_sqlite
+                    else "UPDATE organizations SET role = ?, verification_status = ? WHERE id = ?",
+                    {"role": canonical_role, "vstatus": v_status, "id": org_id}
+                    if not is_sqlite
+                    else (canonical_role, v_status, org_id),
+                )
+
+        if is_sqlite:
+            connection.exec_driver_sql(
+                "UPDATE organizations SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL"
+            )
+            connection.exec_driver_sql(
+                "UPDATE organizations SET updated_at = CURRENT_TIMESTAMP WHERE updated_at IS NULL"
+            )
+            connection.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_organizations_role ON organizations (role)"
+            )
+            connection.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_organizations_verification_status ON organizations (verification_status)"
+            )
+            connection.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_organizations_city ON organizations (city)"
+            )
+            connection.exec_driver_sql(
+                "CREATE INDEX IF NOT EXISTS ix_organizations_state ON organizations (state)"
+            )
+
+
+def migrate_phase1_admin_users(engine: Engine) -> None:
+    inspector = inspect(engine)
+    if not inspector.has_table("admin_users"):
+        return
+
+    columns = _column_names(inspector, "admin_users")
+    with engine.begin() as connection:
+        if "role" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE admin_users ADD COLUMN role VARCHAR(30) NOT NULL DEFAULT 'PLATFORM_ADMIN'"
+            )
+        if "preferred_language" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE admin_users ADD COLUMN preferred_language VARCHAR(10) NOT NULL DEFAULT 'en'"
+            )
+
+
+def migrate_phase1_medicine_batches(engine: Engine) -> None:
+    """Add medicine spec columns and rebuild SQLite table if CHECK/FK constraints are missing."""
+    inspector = inspect(engine)
+    if not inspector.has_table("medicine_batches"):
+        return
+
+    columns = _column_names(inspector, "medicine_batches")
+    additions = [
+        ("composition", "VARCHAR(250)"),
+        ("strength", "VARCHAR(80)"),
+        ("dosage_form", "VARCHAR(80)"),
+        ("packaging", "VARCHAR(120)"),
+        ("unit_of_measurement", "VARCHAR(40) DEFAULT 'units'"),
+        ("location", "VARCHAR(150)"),
+        ("updated_at", "DATETIME"),
+    ]
+
+    with engine.begin() as connection:
+        for col_name, col_type in additions:
+            if col_name not in columns:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE medicine_batches ADD COLUMN {col_name} {col_type}"
+                )
+
+    if engine.dialect.name != "sqlite":
+        return
+
+    # Check if live SQLite table already has the FK and reserved_quantity CHECK constraints
+    connection = engine.raw_connection()
+    cursor = connection.cursor()
+    foreign_keys_enabled = bool(
+        cursor.execute("PRAGMA foreign_keys").fetchone()[0]
+    )
+    try:
+        table_sql_row = cursor.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'medicine_batches'"
+        ).fetchone()
+        table_sql = (table_sql_row[0] if table_sql_row else "") or ""
+        has_reserved_checks = (
+            "check_reserved_quantity_nonnegative" in table_sql
+            and "check_reserved_quantity_within_stock" in table_sql
+        )
+        has_org_fk = "REFERENCES organizations" in table_sql
+        if has_reserved_checks and has_org_fk:
+            return
+
+        # Verify data satisfies constraints before rebuilding
+        bad_reserved = cursor.execute(
+            "SELECT COUNT(*) FROM medicine_batches "
+            "WHERE reserved_quantity < 0 OR reserved_quantity > quantity"
+        ).fetchone()[0]
+        if bad_reserved > 0:
+            raise RuntimeError(
+                f"Cannot rebuild medicine_batches constraints: {bad_reserved} rows violate reserved_quantity bounds"
+            )
+
+        cursor.execute("PRAGMA foreign_keys = OFF")
+        cursor.execute("BEGIN IMMEDIATE")
+
+        cursor.execute(
+            """
+            CREATE TABLE medicine_batches__migration (
+                id INTEGER NOT NULL PRIMARY KEY,
+                medicine_name VARCHAR(150) NOT NULL,
+                manufacturer VARCHAR(150) NOT NULL,
+                batch_number VARCHAR(100) NOT NULL,
+                composition VARCHAR(250),
+                strength VARCHAR(80),
+                dosage_form VARCHAR(80),
+                packaging VARCHAR(120),
+                unit_of_measurement VARCHAR(40) DEFAULT 'units',
+                location VARCHAR(150),
+                manufacturing_date DATE NOT NULL,
+                expiry_date DATE NOT NULL,
+                quantity INTEGER NOT NULL,
+                storage_requirements VARCHAR(250),
+                organization_id INTEGER,
+                batch_status VARCHAR(30) DEFAULT 'unlisted',
+                offered_quantity INTEGER,
+                reserved_quantity INTEGER NOT NULL DEFAULT 0,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (organization_id) REFERENCES organizations(id),
+                CONSTRAINT check_quantity_nonnegative CHECK (quantity >= 0),
+                CONSTRAINT check_reserved_quantity_nonnegative CHECK (reserved_quantity >= 0),
+                CONSTRAINT check_reserved_quantity_within_stock CHECK (reserved_quantity <= quantity)
+            )
+            """
+        )
+        cursor.execute(
+            """
+            INSERT INTO medicine_batches__migration (
+                id, medicine_name, manufacturer, batch_number,
+                composition, strength, dosage_form, packaging,
+                unit_of_measurement, location,
+                manufacturing_date, expiry_date, quantity,
+                storage_requirements, organization_id, batch_status,
+                offered_quantity, reserved_quantity, updated_at
+            )
+            SELECT
+                id, medicine_name, manufacturer, batch_number,
+                composition, strength, dosage_form, packaging,
+                COALESCE(unit_of_measurement, 'units'), location,
+                manufacturing_date, expiry_date, quantity,
+                storage_requirements, organization_id, batch_status,
+                offered_quantity, COALESCE(reserved_quantity, 0),
+                COALESCE(updated_at, CURRENT_TIMESTAMP)
+            FROM medicine_batches
+            """
+        )
+        cursor.execute("DROP TABLE medicine_batches")
+        cursor.execute("ALTER TABLE medicine_batches__migration RENAME TO medicine_batches")
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS ix_medicine_batches_id ON medicine_batches (id)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS ix_medicine_batches_medicine_name ON medicine_batches (medicine_name)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS ix_medicine_batches_expiry_date ON medicine_batches (expiry_date)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS ix_medicine_batches_organization_id ON medicine_batches (organization_id)"
+        )
+        violations = cursor.execute("PRAGMA foreign_key_check(medicine_batches)").fetchall()
+        if violations:
+            raise RuntimeError(
+                f"medicine_batches migration left foreign-key violations: {violations}"
+            )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        cursor.execute(
+            f"PRAGMA foreign_keys = {1 if foreign_keys_enabled else 0}"
+        )
+        cursor.close()
+        connection.close()
+
+
+def migrate_phase2_redistribution_extensions(engine: Engine) -> None:
+    """Safely extend redistribution_requests and transfers with partial-fulfilment & receipt columns."""
+    inspector = inspect(engine)
+
+    req_additions = [
+        ("composition", "VARCHAR(250)"),
+        ("strength", "VARCHAR(80)"),
+        ("dosage_form", "VARCHAR(80)"),
+        ("packaging", "VARCHAR(120)"),
+        ("standardized_code", "VARCHAR(80)"),
+        ("unit_of_measurement", "VARCHAR(40) DEFAULT 'units'"),
+        ("location", "VARCHAR(150)"),
+        ("city", "VARCHAR(100)"),
+        ("required_by_date", "DATE"),
+        ("urgency", "VARCHAR(20) DEFAULT 'NORMAL'"),
+        ("notes", "TEXT"),
+        ("allocated_quantity", "INTEGER NOT NULL DEFAULT 0"),
+        ("updated_at", "DATETIME"),
+    ]
+
+    transfer_additions = [
+        ("allocation_id", "INTEGER"),
+        ("sender_organization_id", "INTEGER"),
+        ("recipient_organization_id", "INTEGER"),
+        ("batch_id", "INTEGER"),
+        ("dispatched_quantity", "INTEGER NOT NULL DEFAULT 0"),
+        ("received_quantity", "INTEGER NOT NULL DEFAULT 0"),
+        ("damaged_quantity", "INTEGER NOT NULL DEFAULT 0"),
+        ("missing_quantity", "INTEGER NOT NULL DEFAULT 0"),
+        ("discrepancy_notes", "TEXT"),
+        ("carrier_info", "VARCHAR(200)"),
+        ("tracking_reference", "VARCHAR(120)"),
+        ("dispatched_at", "DATETIME"),
+        ("received_at", "DATETIME"),
+        ("completed_at", "DATETIME"),
+        ("updated_at", "DATETIME"),
+    ]
+
+    with engine.begin() as connection:
+        if inspector.has_table("redistribution_requests"):
+            req_cols = _column_names(inspector, "redistribution_requests")
+            for col_name, col_type in req_additions:
+                if col_name not in req_cols:
+                    connection.exec_driver_sql(
+                        f"ALTER TABLE redistribution_requests ADD COLUMN {col_name} {col_type}"
+                    )
+
+        if inspector.has_table("transfers"):
+            t_cols = _column_names(inspector, "transfers")
+            for col_name, col_type in transfer_additions:
+                if col_name not in t_cols:
+                    connection.exec_driver_sql(
+                        f"ALTER TABLE transfers ADD COLUMN {col_name} {col_type}"
+                    )
+

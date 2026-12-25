@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import RedistributionV2Panel from "../components/RedistributionV2Panel";
 import {
   completeTransfer,
   cancelRedistributionRequest,
@@ -306,6 +307,8 @@ function Redistribution({ organization }) {
       </div>
       {error && <div className="alert alert-danger" role="alert">{error}</div>}
       {notice && <div className="alert alert-info" role="status">{notice}</div>}
+
+      <RedistributionV2Panel organization={organization} />
 
       <div className="redistribution-stats">
         <div className="redistribution-stat">

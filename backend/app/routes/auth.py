@@ -1,10 +1,21 @@
+from datetime import datetime, timezone
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from typing import Literal
 
+from app.constants import (
+    ROLE_LABELS,
+    SUPPORTED_LANGUAGES,
+    VERIFICATION_PENDING,
+    VERIFICATION_REJECTED,
+    VERIFICATION_VERIFIED,
+    normalize_language,
+    normalize_role,
+)
 from app.database import get_db
 from app.models.admin import AdminSession, AdminUser
 from app.models.auth_session import AuthSession
@@ -29,15 +40,51 @@ from app.security import (
     token_digest,
     verify_password,
 )
+from app.services.audit_service import record_audit_event
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 admin_router = APIRouter(prefix="/api/admin", tags=["Admin review"])
 
 
+def _serialize_org_session(organization: Organization) -> dict:
+    return {
+        "id": organization.id,
+        "name": organization.name,
+        "organization_type": organization.organization_type,
+        "role": organization.role or normalize_role(None, organization.organization_type),
+        "location": organization.location,
+        "address_line": organization.address_line,
+        "city": organization.city,
+        "state": organization.state,
+        "country": organization.country,
+        "postal_code": organization.postal_code,
+        "contact_email": organization.contact_email,
+        "phone": organization.phone,
+        "contact_person_name": organization.contact_person_name,
+        "contact_designation": organization.contact_designation,
+        "operating_hours": organization.operating_hours,
+        "preferred_language": organization.preferred_language or "en",
+        "latitude": organization.latitude,
+        "longitude": organization.longitude,
+        "is_verified": organization.is_verified,
+        "verification_status": organization.verification_status or (
+            VERIFICATION_VERIFIED if organization.is_verified else VERIFICATION_PENDING
+        ),
+        "is_active": organization.is_active,
+        "last_inventory_update": organization.last_inventory_update,
+        "updated_at": organization.updated_at,
+    }
+
+
+@router.get("/languages")
+def get_supported_languages():
+    return {"languages": list(SUPPORTED_LANGUAGES)}
+
+
 @router.post("/register", status_code=201)
 def register_organization(
     registration: OrganizationRegistration,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     existing = db.query(Organization.id).filter(
         func.lower(Organization.contact_email) == registration.email
@@ -45,29 +92,71 @@ def register_organization(
     if existing:
         raise HTTPException(
             status_code=409,
-            detail="An organization with this email is already registered"
+            detail="An organization with this email is already registered",
         )
+
+    canonical_role = normalize_role(registration.role, registration.organization_type)
+    org_type_display = registration.organization_type.strip() or ROLE_LABELS[canonical_role]
+    language = normalize_language(registration.preferred_language)
 
     organization = Organization(
         name=registration.organization_name.strip(),
-        organization_type=registration.organization_type.strip(),
+        organization_type=org_type_display,
+        role=canonical_role,
         location=registration.address.strip(),
+        address_line=(registration.address_line or registration.address).strip(),
+        city=registration.city.strip() if registration.city else None,
+        state=registration.state.strip() if registration.state else None,
+        country=(registration.country or "India").strip(),
+        postal_code=registration.postal_code.strip() if registration.postal_code else None,
         contact_email=registration.email,
         phone=registration.contact.strip(),
+        contact_person_name=(
+            registration.contact_person_name.strip()
+            if registration.contact_person_name
+            else None
+        ),
+        contact_designation=(
+            registration.contact_designation.strip()
+            if registration.contact_designation
+            else None
+        ),
+        operating_hours=(
+            registration.operating_hours.strip()
+            if registration.operating_hours
+            else None
+        ),
+        preferred_language=language,
+        latitude=registration.latitude,
+        longitude=registration.longitude,
         password_hash=hash_password(registration.password),
         is_verified=False,
-        is_active=True
+        verification_status=VERIFICATION_PENDING,
+        is_active=True,
     )
     db.add(organization)
 
     try:
+        db.flush()
+        record_audit_event(
+            db,
+            action="ORGANIZATION_REGISTERED",
+            entity_type="organization",
+            entity_id=organization.id,
+            organization_id=organization.id,
+            actor_type="ORGANIZATION",
+            actor_id=organization.id,
+            actor_role=canonical_role,
+            summary=f"Registered {organization.name} ({canonical_role})",
+            details={"city": organization.city, "state": organization.state},
+        )
         db.commit()
     except IntegrityError as error:
         db.rollback()
         if "contact_email" in str(error.orig):
             raise HTTPException(
                 status_code=409,
-                detail="An organization with this email is already registered"
+                detail="An organization with this email is already registered",
             ) from error
         raise
 
@@ -79,15 +168,17 @@ def register_organization(
             "in redistribution."
         ),
         "organization_id": organization.id,
+        "role": organization.role,
         "status": "active",
-        "verification_status": "pending"
+        "verification_status": "pending",
+        "verification_state": VERIFICATION_PENDING,
     }
 
 
 @router.post("/login")
 def login_organization(
     credentials: OrganizationLogin,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     organization = db.query(Organization).filter(
         func.lower(Organization.contact_email) == credentials.email
@@ -95,17 +186,17 @@ def login_organization(
 
     if organization is None or not verify_password(
         credentials.password,
-        organization.password_hash
+        organization.password_hash,
     ):
         raise HTTPException(
             status_code=401,
-            detail="Invalid email or password"
+            detail="Invalid email or password",
         )
 
     if not organization.is_active:
         raise HTTPException(
             status_code=403,
-            detail="This organization account is inactive"
+            detail="This organization account is inactive",
         )
 
     access_token = create_session_token(db, organization)
@@ -114,52 +205,32 @@ def login_organization(
         "access_token": access_token,
         "token_type": "bearer",
         "expires_in": SESSION_TTL_SECONDS,
-        "organization": {
-            "id": organization.id,
-            "name": organization.name,
-            "organization_type": organization.organization_type,
-            "location": organization.location,
-            "contact_email": organization.contact_email,
-            "latitude": organization.latitude,
-            "longitude": organization.longitude,
-            "is_verified": organization.is_verified,
-            "is_active": organization.is_active
-        }
+        "organization": _serialize_org_session(organization),
     }
 
 
 @router.get("/me")
 def get_current_account(
-    organization: Organization = Depends(get_current_organization)
+    organization: Organization = Depends(get_current_organization),
 ):
-    return {
-        "id": organization.id,
-        "name": organization.name,
-        "organization_type": organization.organization_type,
-        "location": organization.location,
-        "contact_email": organization.contact_email,
-        "latitude": organization.latitude,
-        "longitude": organization.longitude,
-        "is_verified": organization.is_verified,
-        "is_active": organization.is_active
-    }
+    return _serialize_org_session(organization)
 
 
 @router.post("/logout")
 def logout_organization(
     organization: Organization = Depends(get_current_organization),
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     if credentials is None:
         raise HTTPException(
             status_code=401,
             detail="Bearer authentication is required",
-            headers={"WWW-Authenticate": "Bearer"}
+            headers={"WWW-Authenticate": "Bearer"},
         )
     session = db.query(AuthSession).filter(
         AuthSession.organization_id == organization.id,
-        AuthSession.token_hash == token_digest(credentials.credentials)
+        AuthSession.token_hash == token_digest(credentials.credentials),
     ).first()
     if session is not None:
         db.delete(session)
@@ -190,6 +261,8 @@ def login_admin(
             "id": admin_user.id,
             "email": admin_user.email,
             "display_name": admin_user.display_name,
+            "role": admin_user.role or "PLATFORM_ADMIN",
+            "preferred_language": admin_user.preferred_language or "en",
         },
     }
 
@@ -202,6 +275,8 @@ def get_admin_account(
         "id": admin_user.id,
         "email": admin_user.email,
         "display_name": admin_user.display_name,
+        "role": admin_user.role or "PLATFORM_ADMIN",
+        "preferred_language": admin_user.preferred_language or "en",
     }
 
 
@@ -239,11 +314,22 @@ def create_admin_user(
     admin_user = AdminUser(
         email=account.email,
         display_name=account.display_name.strip(),
+        role="PLATFORM_ADMIN",
         password_hash=hash_password(account.password),
         is_active=True,
     )
     db.add(admin_user)
     try:
+        db.flush()
+        record_audit_event(
+            db,
+            action="ADMIN_USER_CREATED",
+            entity_type="admin_user",
+            entity_id=admin_user.id,
+            actor_type="ADMIN",
+            actor_role="PLATFORM_ADMIN",
+            summary=f"Created admin account {admin_user.email}",
+        )
         db.commit()
     except IntegrityError as error:
         db.rollback()
@@ -256,6 +342,7 @@ def create_admin_user(
         "id": admin_user.id,
         "email": admin_user.email,
         "display_name": admin_user.display_name,
+        "role": admin_user.role,
     }
 
 
@@ -263,29 +350,39 @@ def create_admin_user(
 def verify_organization(
     organization_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_access)
+    _: None = Depends(require_admin_access),
 ):
     organization = db.query(Organization).filter(
         Organization.id == organization_id
     ).first()
     if organization is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Organization not found"
-        )
+        raise HTTPException(status_code=404, detail="Organization not found")
     if not organization.contact_email or not organization.password_hash:
         raise HTTPException(
             status_code=409,
-            detail="Set the organization email and password before verification"
+            detail="Set the organization email and password before verification",
         )
 
     organization.is_verified = True
+    organization.verification_status = VERIFICATION_VERIFIED
     organization.is_active = True
+    organization.verified_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    record_audit_event(
+        db,
+        action="ORGANIZATION_VERIFIED",
+        entity_type="organization",
+        entity_id=organization.id,
+        organization_id=organization.id,
+        actor_type="ADMIN",
+        actor_role="PLATFORM_ADMIN",
+        summary=f"Verified organization {organization.name}",
+    )
     db.commit()
     return {
         "organization_id": organization.id,
         "is_verified": organization.is_verified,
-        "is_active": organization.is_active
+        "verification_status": organization.verification_status,
+        "is_active": organization.is_active,
     }
 
 
@@ -294,25 +391,22 @@ def set_organization_credentials(
     organization_id: int,
     credentials: AdminAccountCredentials,
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_access)
+    _: None = Depends(require_admin_access),
 ):
     organization = db.query(Organization).filter(
         Organization.id == organization_id
     ).first()
     if organization is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Organization not found"
-        )
+        raise HTTPException(status_code=404, detail="Organization not found")
 
     duplicate = db.query(Organization.id).filter(
         func.lower(Organization.contact_email) == credentials.email,
-        Organization.id != organization.id
+        Organization.id != organization.id,
     ).first()
     if duplicate:
         raise HTTPException(
             status_code=409,
-            detail="Another organization already uses this email"
+            detail="Another organization already uses this email",
         )
 
     organization.contact_email = credentials.email
@@ -320,21 +414,31 @@ def set_organization_credentials(
     db.query(AuthSession).filter(
         AuthSession.organization_id == organization.id
     ).delete(synchronize_session=False)
+    record_audit_event(
+        db,
+        action="ORGANIZATION_CREDENTIALS_UPDATED",
+        entity_type="organization",
+        entity_id=organization.id,
+        organization_id=organization.id,
+        actor_type="ADMIN",
+        actor_role="PLATFORM_ADMIN",
+        summary=f"Updated credentials for {organization.name}",
+    )
     db.commit()
     return {
         "organization_id": organization.id,
-        "credentials_updated": True
+        "credentials_updated": True,
     }
 
 
 @admin_router.get("/organizations/pending")
 def get_pending_organizations(
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_access)
+    _: None = Depends(require_admin_access),
 ):
     organizations = db.query(Organization).filter(
         Organization.is_verified.is_(False),
-        Organization.is_active.is_(True)
+        Organization.is_active.is_(True),
     ).order_by(Organization.id).all()
 
     return {
@@ -344,11 +448,21 @@ def get_pending_organizations(
                 "id": organization.id,
                 "name": organization.name,
                 "organization_type": organization.organization_type,
+                "role": organization.role or normalize_role(None, organization.organization_type),
                 "location": organization.location,
+                "city": organization.city,
+                "state": organization.state,
+                "country": organization.country,
+                "postal_code": organization.postal_code,
                 "contact_email": organization.contact_email,
                 "phone": organization.phone,
+                "contact_person_name": organization.contact_person_name,
+                "contact_designation": organization.contact_designation,
+                "operating_hours": organization.operating_hours,
+                "verification_status": organization.verification_status or VERIFICATION_PENDING,
                 "latitude": organization.latitude,
                 "longitude": organization.longitude,
+                "last_inventory_update": organization.last_inventory_update,
                 "certificates": [
                     {
                         "id": certificate.id,
@@ -363,7 +477,7 @@ def get_pending_organizations(
                 ],
             }
             for organization in organizations
-        ]
+        ],
     }
 
 
@@ -393,11 +507,23 @@ def get_organization_directory(
                 "id": organization.id,
                 "name": organization.name,
                 "organization_type": organization.organization_type,
+                "role": organization.role or normalize_role(None, organization.organization_type),
                 "location": organization.location,
+                "city": organization.city,
+                "state": organization.state,
+                "country": organization.country,
+                "postal_code": organization.postal_code,
                 "contact_email": organization.contact_email,
                 "phone": organization.phone,
+                "contact_person_name": organization.contact_person_name,
+                "contact_designation": organization.contact_designation,
+                "operating_hours": organization.operating_hours,
                 "is_verified": organization.is_verified,
+                "verification_status": organization.verification_status or (
+                    VERIFICATION_VERIFIED if organization.is_verified else VERIFICATION_REJECTED
+                ),
                 "is_active": organization.is_active,
+                "last_inventory_update": organization.last_inventory_update,
             }
             for organization in organizations
         ],
@@ -408,29 +534,38 @@ def get_organization_directory(
 def reject_organization(
     organization_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_access)
+    _: None = Depends(require_admin_access),
 ):
     organization = db.query(Organization).filter(
         Organization.id == organization_id
     ).first()
     if organization is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Organization not found"
-        )
+        raise HTTPException(status_code=404, detail="Organization not found")
     if organization.is_verified:
         raise HTTPException(
             status_code=409,
-            detail="A verified organization cannot be rejected"
+            detail="A verified organization cannot be rejected",
         )
 
     organization.is_active = False
+    organization.verification_status = VERIFICATION_REJECTED
     db.query(AuthSession).filter(
         AuthSession.organization_id == organization.id
     ).delete(synchronize_session=False)
+    record_audit_event(
+        db,
+        action="ORGANIZATION_REJECTED",
+        entity_type="organization",
+        entity_id=organization.id,
+        organization_id=organization.id,
+        actor_type="ADMIN",
+        actor_role="PLATFORM_ADMIN",
+        summary=f"Rejected organization {organization.name}",
+    )
     db.commit()
     return {
         "organization_id": organization.id,
         "is_verified": organization.is_verified,
-        "is_active": organization.is_active
+        "verification_status": organization.verification_status,
+        "is_active": organization.is_active,
     }

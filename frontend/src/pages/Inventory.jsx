@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import BulkImportWizard from "../components/BulkImportWizard";
 import {
   addInventoryBatch,
   downloadInventoryImportTemplate,
@@ -35,6 +36,9 @@ function Inventory() {
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showBulkWizard, setShowBulkWizard] = useState(false);
+  const [page, setPage] = useState(1);
+  const pageSize = 25;
   const [importFile, setImportFile] = useState(null);
   const [importPreview, setImportPreview] = useState(null);
   const [previewingImport, setPreviewingImport] = useState(false);
@@ -210,6 +214,12 @@ function Inventory() {
           </button>
           <button
             className="btn btn-outline-primary me-2"
+            onClick={() => setShowBulkWizard((v) => !v)}
+          >
+            {showBulkWizard ? "Close Bulk Wizard" : "Bulk CSV/XLSX"}
+          </button>
+          <button
+            className="btn btn-outline-secondary me-2"
             onClick={() => {
               setShowImport((visible) => !visible);
               setImportPreview(null);
@@ -252,6 +262,10 @@ function Inventory() {
           <h3>{loading ? "—" : expiredCount}</h3>
         </div>
       </div>
+
+      {showBulkWizard && (
+        <BulkImportWizard datasetType="inventory" onImported={loadInventory} />
+      )}
 
       {showImport && (
         <section className="inventory-import-card">
@@ -489,7 +503,7 @@ function Inventory() {
               {loading ? (
                 <tr><td colSpan="7" className="text-center">Loading inventory...</td></tr>
               ) : filteredMedicines.length ? (
-                filteredMedicines.map((medicine) => {
+                filteredMedicines.slice((page - 1) * pageSize, page * pageSize).map((medicine) => {
                   const status = getStatus(medicine.expiry_date);
                   return (
                     <tr key={medicine.id}>
@@ -538,6 +552,17 @@ function Inventory() {
             </tbody>
           </table>
         </div>
+        {filteredMedicines.length > pageSize && (
+          <div className="d-flex justify-content-between align-items-center p-2 border-top small">
+            <span>
+              Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filteredMedicines.length)} of {filteredMedicines.length}
+            </span>
+            <div className="btn-group btn-group-sm">
+              <button type="button" className="btn btn-outline-secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</button>
+              <button type="button" className="btn btn-outline-secondary" disabled={page * pageSize >= filteredMedicines.length} onClick={() => setPage((p) => p + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

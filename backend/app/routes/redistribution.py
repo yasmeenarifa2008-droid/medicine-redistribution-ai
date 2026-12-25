@@ -8,7 +8,7 @@ from app.database import get_db
 from app.models.medicine import MedicineBatch
 from app.models.organization import Organization
 from app.models.redistribution import RedistributionRequest, Transfer
-from app.security import get_current_organization, require_admin_key
+from app.security import get_current_organization, require_admin_access
 from app.schemas.redistribution import (
     RedistributionOfferCreate,
     RedistributionRequestMatch,
@@ -151,7 +151,7 @@ def submit_batch_offer(
 @admin_router.get("/offers/pending")
 def get_pending_offers(
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_key)
+    _: None = Depends(require_admin_access)
 ):
     batches = db.query(MedicineBatch, Organization).join(
         Organization,
@@ -184,7 +184,7 @@ def get_pending_offers(
 def approve_batch_offer(
     batch_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_key)
+    _: None = Depends(require_admin_access)
 ):
     batch = db.query(MedicineBatch).filter(
         MedicineBatch.id == batch_id
@@ -249,7 +249,7 @@ def approve_batch_offer(
 def reject_batch_offer(
     batch_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_key)
+    _: None = Depends(require_admin_access)
 ):
     updated = db.query(MedicineBatch).filter(
         MedicineBatch.id == batch_id,
@@ -622,7 +622,7 @@ def match_open_request(
 def approve_request(
     request_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_key)
+    _: None = Depends(require_admin_access)
 ):
     request = db.query(RedistributionRequest).filter(
         RedistributionRequest.id == request_id
@@ -773,7 +773,7 @@ def approve_request(
 def reject_request(
     request_id: int,
     db: Session = Depends(get_db),
-    _: None = Depends(require_admin_key)
+    _: None = Depends(require_admin_access)
 ):
     request = db.query(RedistributionRequest).filter(
         RedistributionRequest.id == request_id

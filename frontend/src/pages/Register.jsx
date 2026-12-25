@@ -1,17 +1,43 @@
-
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { registerOrganization } from "../services/api";
+
+const ROLE_OPTIONS = [
+  { value: "PHARMACY", label: "Pharmacy" },
+  { value: "HOSPITAL", label: "Hospital" },
+  { value: "BLOOD_BANK", label: "Blood Bank" },
+  { value: "NGO", label: "NGO" },
+];
+
+const LANGUAGE_OPTIONS = [
+  { code: "en", label: "English" },
+  { code: "te", label: "Telugu (తెలుగు)" },
+  { code: "hi", label: "Hindi (हिन्दी)" },
+  { code: "ta", label: "Tamil (தமிழ்)" },
+  { code: "kn", label: "Kannada (ಕನ್ನಡ)" },
+  { code: "ml", label: "Malayalam (മലയാളം)" },
+  { code: "bn", label: "Bengali (বাংলা)" },
+  { code: "mr", label: "Marathi (मराठी)" },
+  { code: "ur", label: "Urdu (اردو)" },
+];
 
 function Register() {
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
     organization_name: "",
-    organization_type: "",
+    role: "",
     email: "",
     contact: "",
+    contact_person_name: "",
+    contact_designation: "",
     address: "",
+    city: "",
+    state: "",
+    country: "India",
+    postal_code: "",
+    operating_hours: "",
+    preferred_language: "en",
     password: "",
     confirmPassword: "",
   });
@@ -38,7 +64,7 @@ function Register() {
 
     if (
       !formData.organization_name.trim() ||
-      !formData.organization_type ||
+      !formData.role ||
       !formData.email.trim() ||
       !formData.contact.trim() ||
       !formData.address.trim() ||
@@ -61,15 +87,23 @@ function Register() {
     setLoading(true);
 
     try {
-      const organizationData = { ...formData };
-      delete organizationData.confirmPassword;
-
+      const selectedRole = ROLE_OPTIONS.find((item) => item.value === formData.role);
       const response = await registerOrganization({
-        ...organizationData,
-        organization_name: organizationData.organization_name.trim(),
-        email: organizationData.email.trim(),
-        contact: organizationData.contact.trim(),
-        address: organizationData.address.trim(),
+        organization_name: formData.organization_name.trim(),
+        organization_type: selectedRole?.label || formData.role,
+        role: formData.role,
+        email: formData.email.trim(),
+        contact: formData.contact.trim(),
+        contact_person_name: formData.contact_person_name.trim() || null,
+        contact_designation: formData.contact_designation.trim() || null,
+        address: formData.address.trim(),
+        city: formData.city.trim() || null,
+        state: formData.state.trim() || null,
+        country: formData.country.trim() || "India",
+        postal_code: formData.postal_code.trim() || null,
+        operating_hours: formData.operating_hours.trim() || null,
+        preferred_language: formData.preferred_language,
+        password: formData.password,
       });
 
       setSuccess(
@@ -98,17 +132,17 @@ function Register() {
         </div>
 
         <div className="auth-brand-content">
-          <h1>Join the Medicine Sharing Network.</h1>
+          <h1>Join the Healthcare Coordination Network.</h1>
 
           <p>
-            Connect pharmacies, NGOs, healthcare centers, and hospitals with
-            pharmacies to improve medicine inventory utilization and reduce
+            Connect verified pharmacies, hospitals, blood banks, and NGOs on
+            one shared platform to improve resource coordination and reduce
             avoidable wastage.
           </p>
         </div>
 
         <div className="auth-brand-footer">
-          Responsible Medicine Redistribution
+          Multi-Organization Healthcare Coordination
         </div>
 
       </div>
@@ -123,8 +157,7 @@ function Register() {
             <h2>Register your organization</h2>
 
             <p>
-              Create an account for a pharmacy, NGO, healthcare center, or
-              hospital with a pharmacy.
+              Create an account for a pharmacy, hospital, blood bank, or NGO.
             </p>
           </div>
 
@@ -144,7 +177,7 @@ function Register() {
 
             <div className="form-group-custom">
               <label htmlFor="organization_name">
-                Organization Name
+                Registered Organization Name
               </label>
 
               <input
@@ -159,33 +192,51 @@ function Register() {
             </div>
 
             <div className="form-group-custom">
-              <label htmlFor="organization_type">
-                Organization Type
+              <label htmlFor="role">
+                Organization Role
               </label>
 
               <select
-                id="organization_type"
-                name="organization_type"
-                value={formData.organization_type}
+                id="role"
+                name="role"
+                value={formData.role}
                 onChange={handleChange}
                 required
               >
-                <option value="">Select organization type</option>
-                <option value="Hospital with Pharmacy">Hospital with Pharmacy</option>
-                <option value="Pharmacy">Pharmacy</option>
-                <option value="NGO">NGO</option>
-                <option value="Healthcare Center">Healthcare Center</option>
+                <option value="">Select organization role</option>
+                {ROLE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
             </div>
 
             <div className="form-group-custom">
-              <label htmlFor="register_email">Email Address</label>
+              <label htmlFor="preferred_language">Preferred Language</label>
+
+              <select
+                id="preferred_language"
+                name="preferred_language"
+                value={formData.preferred_language}
+                onChange={handleChange}
+              >
+                {LANGUAGE_OPTIONS.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-group-custom">
+              <label htmlFor="register_email">Official Email Address</label>
 
               <input
                 id="register_email"
                 name="email"
                 type="email"
-                placeholder="Enter email address"
+                placeholder="Enter official email address"
                 value={formData.email}
                 onChange={handleChange}
                 autoComplete="email"
@@ -194,7 +245,7 @@ function Register() {
             </div>
 
             <div className="form-group-custom">
-              <label htmlFor="contact">Contact Number</label>
+              <label htmlFor="contact">Official Phone Number</label>
 
               <input
                 id="contact"
@@ -207,6 +258,31 @@ function Register() {
               />
             </div>
 
+            <div className="profile-coordinate-grid">
+              <div className="form-group-custom">
+                <label htmlFor="contact_person_name">Contact Person</label>
+                <input
+                  id="contact_person_name"
+                  name="contact_person_name"
+                  type="text"
+                  placeholder="Full name"
+                  value={formData.contact_person_name}
+                  onChange={handleChange}
+                />
+              </div>
+              <div className="form-group-custom">
+                <label htmlFor="contact_designation">Designation</label>
+                <input
+                  id="contact_designation"
+                  name="contact_designation"
+                  type="text"
+                  placeholder="e.g. Chief Pharmacist"
+                  value={formData.contact_designation}
+                  onChange={handleChange}
+                />
+              </div>
+            </div>
+
             <div className="form-group-custom">
               <label htmlFor="address">Organization Address</label>
 
@@ -216,9 +292,59 @@ function Register() {
                 placeholder="Enter complete address"
                 value={formData.address}
                 onChange={handleChange}
-                rows="3"
+                rows="2"
                 required
               />
+            </div>
+
+            <div className="profile-coordinate-grid">
+              <div className="form-group-custom">
+                <label htmlFor="city">City</label>
+                <input
+                  id="city"
+                  name="city"
+                  type="text"
+                  placeholder="City"
+                  value={formData.city}
+                  onChange={handleChange}
+                />
+              </div>
+              <div className="form-group-custom">
+                <label htmlFor="state">State</label>
+                <input
+                  id="state"
+                  name="state"
+                  type="text"
+                  placeholder="State"
+                  value={formData.state}
+                  onChange={handleChange}
+                />
+              </div>
+            </div>
+
+            <div className="profile-coordinate-grid">
+              <div className="form-group-custom">
+                <label htmlFor="postal_code">Postal Code</label>
+                <input
+                  id="postal_code"
+                  name="postal_code"
+                  type="text"
+                  placeholder="PIN / Postal code"
+                  value={formData.postal_code}
+                  onChange={handleChange}
+                />
+              </div>
+              <div className="form-group-custom">
+                <label htmlFor="operating_hours">Operating Hours</label>
+                <input
+                  id="operating_hours"
+                  name="operating_hours"
+                  type="text"
+                  placeholder="e.g. 9:00 AM - 9:00 PM"
+                  value={formData.operating_hours}
+                  onChange={handleChange}
+                />
+              </div>
             </div>
 
             <div className="form-group-custom">
@@ -268,9 +394,9 @@ function Register() {
               <strong>Sign in immediately</strong>
               <p>
                 You can sign in as soon as registration is complete.
-                Administrator verification is still required before your
-                organization can participate in redistribution. After signing
-                in, submit certificates and map coordinates from Organization Profile.
+                Administrator verification is required before participating in
+                real redistribution workflows. Upload certificates and coordinates
+                from Organization Profile after signing in.
               </p>
             </div>
 

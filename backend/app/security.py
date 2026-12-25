@@ -199,6 +199,69 @@ def get_current_organization(
     return organization
 
 
+def create_specialist_session_token(db: Session, specialist) -> str:
+    from app.models.specialist import SpecialistSession
+
+    token = secrets.token_urlsafe(32)
+    expires_at = (
+        datetime.now(timezone.utc) + timedelta(seconds=SESSION_TTL_SECONDS)
+    ).replace(tzinfo=None)
+    db.add(
+        SpecialistSession(
+            specialist_id=specialist.id,
+            token_hash=token_digest(token),
+            expires_at=expires_at,
+        )
+    )
+    db.commit()
+    return token
+
+
+def get_current_specialist(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+):
+    from app.models.specialist import SpecialistProfile, SpecialistSession
+
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=401,
+            detail="Specialist bearer authentication is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    session = db.query(SpecialistSession).filter(
+        SpecialistSession.token_hash == token_digest(credentials.credentials)
+    ).first()
+    if session is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired specialist session",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if session.expires_at <= now:
+        db.delete(session)
+        db.commit()
+        raise HTTPException(
+            status_code=401,
+            detail="Specialist session has expired",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    specialist = db.query(SpecialistProfile).filter(
+        SpecialistProfile.id == session.specialist_id,
+        SpecialistProfile.is_active.is_(True),
+    ).first()
+    if specialist is None:
+        db.delete(session)
+        db.commit()
+        raise HTTPException(
+            status_code=401,
+            detail="Specialist account is unavailable",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return specialist
+
+
 def require_admin_key(
     admin_key: str | None = Header(default=None, alias="X-Admin-Key")
 ) -> None:

@@ -217,6 +217,11 @@ tempCodeRunnerFile.py
 .env.*
 !.env.example
 backend/private_uploads/
+datasets/raw/
+datasets/*.csv
+datasets/*.xlsx
+kaggle.json
+.kaggle/
 
 # JavaScript dependencies and build output
 node_modules/

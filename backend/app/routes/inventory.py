@@ -1,12 +1,14 @@
 
 import csv
 import io
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi import Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.constants import ROLE_PHARMACY
 from app.database import get_db
 from app.models.medicine import MedicineBatch
 from app.models.organization import Organization
@@ -28,6 +30,14 @@ REQUIRED_IMPORT_COLUMNS = {
     "expiry_date",
     "quantity",
 }
+
+
+def _require_pharmacy(organization: Organization) -> None:
+    if (organization.role or ROLE_PHARMACY) != ROLE_PHARMACY:
+        raise HTTPException(
+            status_code=403,
+            detail="Medicine inventory management is restricted to Pharmacy accounts.",
+        )
 
 
 async def _read_inventory_csv(request: Request) -> str:
@@ -238,6 +248,7 @@ async def preview_inventory_import(
 ):
     if not filename.lower().endswith(".csv"):
         raise HTTPException(status_code=415, detail="Choose a .csv inventory file")
+    _require_pharmacy(organization)
     content = await _read_inventory_csv(request)
     parsed = _parse_inventory_csv(content, db, organization)
     return _import_preview(parsed)
@@ -252,6 +263,7 @@ async def import_inventory_csv(
 ):
     if not filename.lower().endswith(".csv"):
         raise HTTPException(status_code=415, detail="Choose a .csv inventory file")
+    _require_pharmacy(organization)
     content = await _read_inventory_csv(request)
     parsed = _parse_inventory_csv(content, db, organization)
     if not parsed["importable"]:
@@ -265,6 +277,7 @@ async def import_inventory_csv(
 
     try:
         db.add_all(parsed["batches"])
+        organization.last_inventory_update = datetime.now(timezone.utc).replace(tzinfo=None)
         db.commit()
     except SQLAlchemyError as error:
         db.rollback()
@@ -286,6 +299,7 @@ def add_medicine(
     db: Session = Depends(get_db),
     organization: Organization = Depends(get_current_organization)
 ):
+    _require_pharmacy(organization)
     if (
         medicine.organization_id is not None
         and medicine.organization_id != organization.id
@@ -303,6 +317,7 @@ def add_medicine(
     )
 
     db.add(new_medicine)
+    organization.last_inventory_update = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
     db.refresh(new_medicine)
 
@@ -314,6 +329,7 @@ def get_medicines(
     db: Session = Depends(get_db),
     organization: Organization = Depends(get_current_organization)
 ):
+    _require_pharmacy(organization)
     return db.query(MedicineBatch).filter(
         MedicineBatch.organization_id == organization.id
     ).all()
@@ -326,6 +342,7 @@ def update_medicine(
     db: Session = Depends(get_db),
     organization: Organization = Depends(get_current_organization)
 ):
+    _require_pharmacy(organization)
     if (
         medicine.organization_id is not None
         and medicine.organization_id != organization.id
@@ -369,6 +386,7 @@ def update_medicine(
     ).items():
         setattr(batch, field, value)
 
+    organization.last_inventory_update = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
     db.refresh(batch)
     return batch

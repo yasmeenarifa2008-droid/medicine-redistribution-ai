@@ -167,6 +167,12 @@ function Login() {
           </div>
 
           <div className="auth-switch">
+            Medical specialist?
+            {" "}
+            <Link to="/specialist">Open specialist portal</Link>
+          </div>
+
+          <div className="auth-switch">
             Administrator?
             {" "}
             <Link to="/admin">Open review portal</Link>
