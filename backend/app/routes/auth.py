@@ -21,7 +21,6 @@ from app.database import get_db
 from app.models.admin import AdminSession, AdminUser
 from app.models.auth_session import AuthSession
 from app.models.organization import Organization
-from app.models.organization_certificate import OrganizationCertificate
 from app.schemas.auth import (
     AdminAccountCreate,
     AdminAccountCredentials,
@@ -492,18 +491,6 @@ def get_pending_organizations(
                 "latitude": organization.latitude,
                 "longitude": organization.longitude,
                 "last_inventory_update": organization.last_inventory_update,
-                "certificates": [
-                    {
-                        "id": certificate.id,
-                        "filename": certificate.original_filename,
-                        "content_type": certificate.content_type,
-                        "size_bytes": certificate.size_bytes,
-                        "uploaded_at": certificate.uploaded_at,
-                    }
-                    for certificate in db.query(OrganizationCertificate).filter(
-                        OrganizationCertificate.organization_id == organization.id
-                    ).order_by(OrganizationCertificate.id).all()
-                ],
             }
             for organization in organizations
         ],

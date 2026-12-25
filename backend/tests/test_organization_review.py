@@ -1,5 +1,4 @@
 import os
-import tempfile
 import unittest
 
 from fastapi import FastAPI
@@ -11,12 +10,8 @@ from sqlalchemy.pool import StaticPool
 from app.database import Base, get_db
 from app.models.admin import AdminUser
 from app.models.organization import Organization
-from app.models.organization_certificate import OrganizationCertificate
 from app.routes.auth import admin_router, router as auth_router
-from app.routes.organization_profile import (
-    admin_documents_router,
-    router as profile_router,
-)
+from app.routes.organization_profile import router as profile_router
 from app.security import hash_password
 
 
@@ -29,18 +24,16 @@ class OrganizationReviewTests(unittest.TestCase):
         )
         Base.metadata.create_all(bind=self.engine)
         self.session_factory = sessionmaker(bind=self.engine)
-        self.temp_directory = tempfile.TemporaryDirectory()
 
         self.previous_admin_key = os.environ.get("ADMIN_API_KEY")
-        self.previous_upload_directory = os.environ.get("PRIVATE_UPLOAD_DIR")
         os.environ["ADMIN_API_KEY"] = "test-admin-api-key"
-        os.environ["PRIVATE_UPLOAD_DIR"] = self.temp_directory.name
 
         db = self.session_factory()
         db.add(
             AdminUser(
                 email="reviewer@example.test",
                 display_name="Test Reviewer",
+                role="PLATFORM_ADMIN",
                 password_hash=hash_password("reviewer-password-123"),
                 is_active=True,
             )
@@ -52,7 +45,6 @@ class OrganizationReviewTests(unittest.TestCase):
         app.include_router(auth_router)
         app.include_router(admin_router)
         app.include_router(profile_router)
-        app.include_router(admin_documents_router)
 
         def override_get_db():
             db = self.session_factory()
@@ -68,15 +60,10 @@ class OrganizationReviewTests(unittest.TestCase):
         self.client.close()
         Base.metadata.drop_all(bind=self.engine)
         self.engine.dispose()
-        self.temp_directory.cleanup()
         if self.previous_admin_key is None:
             os.environ.pop("ADMIN_API_KEY", None)
         else:
             os.environ["ADMIN_API_KEY"] = self.previous_admin_key
-        if self.previous_upload_directory is None:
-            os.environ.pop("PRIVATE_UPLOAD_DIR", None)
-        else:
-            os.environ["PRIVATE_UPLOAD_DIR"] = self.previous_upload_directory
 
     def register_and_sign_in_organization(self):
         registration = {
@@ -112,7 +99,7 @@ class OrganizationReviewTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
-    def test_profile_certificates_are_private_and_available_to_admin_review(self):
+    def test_manual_admin_verification_works_without_certificate_uploads(self):
         organization_id, organization_headers = self.register_and_sign_in_organization()
 
         update = self.client.patch(
@@ -125,53 +112,34 @@ class OrganizationReviewTests(unittest.TestCase):
             },
         )
         self.assertEqual(update.status_code, 200, update.text)
+        self.assertNotIn("certificates", update.json()["organization"])
 
+        # Certificate upload and admin download routes must be unavailable (404)
         upload = self.client.post(
             "/api/organization-profile/certificates?filename=license.pdf",
             headers={
                 **organization_headers,
                 "Content-Type": "application/pdf",
             },
-            content=b"%PDF-1.4 private test certificate",
+            content=b"%PDF-1.4 test",
         )
-        self.assertEqual(upload.status_code, 201, upload.text)
-
-        db = self.session_factory()
-        organization = db.query(Organization).filter_by(id=organization_id).one()
-        certificate = db.query(OrganizationCertificate).filter_by(
-            organization_id=organization_id
-        ).one()
-        stored_file = os.path.join(self.temp_directory.name, certificate.storage_key)
-        self.assertTrue(os.path.isfile(stored_file))
-        self.assertFalse(organization.is_verified)
-        db.close()
+        self.assertEqual(upload.status_code, 404)
 
         pending_without_auth = self.client.get("/api/admin/organizations/pending")
         self.assertEqual(pending_without_auth.status_code, 403)
 
         headers = self.admin_headers()
-        pending = self.client.get(
-            "/api/admin/organizations/pending",
-            headers=headers,
-        )
+        pending = self.client.get("/api/admin/organizations/pending", headers=headers)
         self.assertEqual(pending.status_code, 200, pending.text)
         record = pending.json()["organizations"][0]
         self.assertEqual(record["latitude"], 13.0827)
-        self.assertEqual(record["certificates"][0]["filename"], "license.pdf")
+        self.assertNotIn("certificates", record)
 
-        downloaded = self.client.get(
-            f"/api/admin/organizations/{organization_id}/certificates/{certificate.id}",
+        admin_download = self.client.get(
+            f"/api/admin/organizations/{organization_id}/certificates/1",
             headers=headers,
         )
-        self.assertEqual(downloaded.status_code, 200, downloaded.text)
-        self.assertEqual(downloaded.content, b"%PDF-1.4 private test certificate")
-        self.assertEqual(downloaded.headers["cache-control"], "private, no-store")
-
-        organization_download = self.client.get(
-            f"/api/admin/organizations/{organization_id}/certificates/{certificate.id}",
-            headers=organization_headers,
-        )
-        self.assertEqual(organization_download.status_code, 401)
+        self.assertEqual(admin_download.status_code, 404)
 
         legacy_key_verify = self.client.post(
             f"/api/admin/organizations/{organization_id}/verify",
@@ -184,6 +152,9 @@ class OrganizationReviewTests(unittest.TestCase):
             headers=headers,
         )
         self.assertEqual(verified.status_code, 200, verified.text)
+        self.assertTrue(verified.json()["is_verified"])
+
+        # Changing address returns a verified organization to pending review
         profile_update = self.client.patch(
             "/api/organization-profile/",
             headers=organization_headers,
@@ -196,18 +167,8 @@ class OrganizationReviewTests(unittest.TestCase):
         self.assertEqual(profile_update.status_code, 200, profile_update.text)
         self.assertFalse(profile_update.json()["is_verified"])
 
-    def test_certificate_type_and_coordinate_pair_are_validated(self):
+    def test_coordinate_pair_is_validated(self):
         _, organization_headers = self.register_and_sign_in_organization()
-        invalid_upload = self.client.post(
-            "/api/organization-profile/certificates?filename=not-a-pdf.pdf",
-            headers={
-                **organization_headers,
-                "Content-Type": "application/pdf",
-            },
-            content=b"not a PDF",
-        )
-        self.assertEqual(invalid_upload.status_code, 415)
-
         invalid_coordinates = self.client.patch(
             "/api/organization-profile/",
             headers=organization_headers,

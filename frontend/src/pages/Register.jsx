@@ -395,8 +395,10 @@ function Register() {
               <p>
                 You can sign in as soon as registration is complete.
                 Administrator verification is required before participating in
-                real redistribution workflows. Upload certificates and coordinates
-                from Organization Profile after signing in.
+                real redistribution workflows. Add your address and map coordinates
+                from Organization Profile after signing in. Document uploads are
+                not supported in this release; verification is completed manually
+                by platform administrators.
               </p>
             </div>
 

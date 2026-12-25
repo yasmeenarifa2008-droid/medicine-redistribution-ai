@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
   adminLogin,
   approveAdminBatchOffer,
-  downloadAdminCertificate,
   getAdminAuditLogs,
   getAdminOrganizations,
   getAdminPendingOffers,
@@ -162,15 +161,6 @@ function AdminReview() {
     setError("");
     setNotice("");
     refreshTab(status);
-  };
-
-  const handleDownload = async (organization, certificate) => {
-    setError("");
-    try {
-      await downloadAdminCertificate(organization.id, certificate);
-    } catch (downloadError) {
-      setError(downloadError.message);
-    }
   };
 
   const handleLogout = async () => {
@@ -501,27 +491,10 @@ function AdminReview() {
                   </dl>
                   {statusFilter === "pending" && (
                     <>
-                      <div className="admin-certificates">
-                        <strong>Verification certificates</strong>
-                        {organization.certificates.length ? (
-                          <ul>
-                            {organization.certificates.map((certificate) => (
-                              <li key={certificate.id}>
-                                <span>{certificate.filename}</span>
-                                <button
-                                  className="btn btn-sm btn-outline-primary"
-                                  type="button"
-                                  onClick={() => handleDownload(organization, certificate)}
-                                >
-                                  Download private file
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p>No certificates were submitted.</p>
-                        )}
-                      </div>
+                      <p className="profile-help">
+                        Review organization contact details, address, and map pin manually.
+                        Certificate file uploads are not supported in this release.
+                      </p>
                       <div className="admin-organization-actions">
                         <button
                           className="btn btn-success"

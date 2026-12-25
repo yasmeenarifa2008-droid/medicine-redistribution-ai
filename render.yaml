@@ -1,5 +1,10 @@
-# Render Blueprint for MedConnect FastAPI Backend
+# Render Blueprint for MedConnect FastAPI Backend (FREE-ONLY configuration)
 # NOTE: No secret values are stored here. Enter all sync: false values in Render Dashboard.
+# NOTE: Single-instance deployment only. In-memory login/AI rate limiters reset on restart
+#       and are NOT shared across multiple instances.
+# NOTE: Keep TARGET_DATABASE_URL (Neon direct URL) OFF this runtime service; use it locally
+#       only for explicitly approved Alembic migrations.
+# NOTE: Certificate file uploads are removed in this release (no paid disk or object storage).
 services:
   - type: web
     name: medconnect-api
@@ -16,7 +21,11 @@ services:
         value: production
       - key: ENABLE_HSTS
         value: "true"
+      - key: ENABLE_API_DOCS
+        value: "false"
       - key: AUTO_CREATE_TABLES
+        value: "false"
+      - key: RUN_ADMIN_BOOTSTRAP
         value: "false"
       # Neon POOLED PostgreSQL runtime connection string (NOT direct!)
       - key: DATABASE_URL
@@ -43,15 +52,14 @@ services:
         value: "30"
       - key: MAX_IMPORT_SIZE_MB
         value: "25"
-      # Admin authentication & bootstrap (enter strong unique values in Render Dashboard)
+      # Admin authentication key (enter a strong random 32+ char value in Render Dashboard)
       - key: ADMIN_API_KEY
         sync: false
+      # Bootstrap admin credentials: leave BOTH blank when production admin already exists.
+      # Only set with RUN_ADMIN_BOOTSTRAP=true to create an initial admin (never overwrites).
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
       - key: ADMIN_DISPLAY_NAME
         value: MedConnect Administrator
-      # Optional certificate upload path (note: Render ephemeral disk resets on redeploy unless Disk attached)
-      - key: PRIVATE_UPLOAD_DIR
-        value: /tmp/medconnect_private_uploads

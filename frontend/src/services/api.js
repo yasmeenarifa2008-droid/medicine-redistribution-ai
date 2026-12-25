@@ -67,15 +67,6 @@ export function updateOrganizationProfile(profile) {
   });
 }
 
-export function uploadOrganizationCertificate(file) {
-  const query = new URLSearchParams({ filename: file.name });
-  return apiRequest(`/api/organization-profile/certificates?${query}`, {
-    method: "POST",
-    headers: { "Content-Type": file.type },
-    body: file,
-  });
-}
-
 export function adminLogin(credentials) {
   return adminApiRequest("/api/admin/auth/login", {
     method: "POST",
@@ -110,32 +101,6 @@ export function rejectOrganization(organizationId) {
   return adminApiRequest(`/api/admin/organizations/${organizationId}/reject`, {
     method: "POST",
   });
-}
-
-export async function downloadAdminCertificate(organizationId, certificate) {
-  const token = sessionStorage.getItem("admin_access_token");
-  let response;
-  try {
-    response = await fetch(
-      `${API_BASE_URL}/api/admin/organizations/${organizationId}/certificates/${certificate.id}`,
-      { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }
-    );
-  } catch {
-    throw new Error("Cannot connect to the backend. Check that FastAPI is running.");
-  }
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.detail || `Request failed with status ${response.status}.`);
-  }
-
-  const objectUrl = URL.createObjectURL(await response.blob());
-  const link = document.createElement("a");
-  link.href = objectUrl;
-  link.download = certificate.filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(objectUrl);
 }
 
 export function loginOrganization(credentials) {

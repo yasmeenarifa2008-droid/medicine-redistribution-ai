@@ -86,7 +86,7 @@ def call_gemini(
     if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="Gemini API is not configured. Add GEMINI_API_KEY to backend/.env and restart the backend.",
+            detail="Gemini API is not configured on this server. Set GEMINI_API_KEY in the server environment (e.g., Render Dashboard or local backend/.env) and restart.",
         )
 
     contents = [
@@ -222,5 +222,5 @@ def build_rule_based_fallback(user_message: str, language_code: str) -> str:
         "• Hospital & Blood-Bank coordination\n"
         "• Emergency Specialist coordination (/specialist)\n"
         "• NGO camps & Organization profiles\n"
-        "Add GEMINI_API_KEY in backend/.env to enable full multilingual Gemini AI responses."
+        "Configure GEMINI_API_KEY in the server environment (Render Dashboard or local backend/.env) to enable full multilingual Gemini AI responses."
     )

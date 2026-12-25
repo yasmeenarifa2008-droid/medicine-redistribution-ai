@@ -95,7 +95,7 @@ def chat_with_gemini(
         if not payload.allow_fallback:
             raise HTTPException(
                 status_code=503,
-                detail="Gemini API is not configured. Add GEMINI_API_KEY to backend/.env and restart the backend.",
+                detail="Gemini API is not configured on this server. Set GEMINI_API_KEY in the server environment (e.g., Render Dashboard or local backend/.env) and restart.",
             )
         answer = build_rule_based_fallback(last_user_msg, payload.language)
         record_audit_event(

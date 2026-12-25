@@ -23,10 +23,7 @@ from app.models.medicine import MedicineBatch
 from app.models.organization import Organization
 from app.routes.audit import admin_audit_router, router as audit_router
 from app.routes.auth import admin_router, router as auth_router
-from app.routes.organization_profile import (
-    admin_documents_router,
-    router as profile_router,
-)
+from app.routes.organization_profile import router as profile_router
 from app.routes.organizations import router as organizations_router
 from app.routes.redistribution import (
     admin_router as admin_redistribution_router,
@@ -62,7 +59,6 @@ class Phase1RolesProfilesTests(unittest.TestCase):
         app.include_router(auth_router)
         app.include_router(admin_router)
         app.include_router(profile_router)
-        app.include_router(admin_documents_router)
         app.include_router(organizations_router)
         app.include_router(audit_router)
         app.include_router(admin_audit_router)

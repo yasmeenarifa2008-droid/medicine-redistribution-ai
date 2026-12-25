@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   getOrganizationProfile,
   updateOrganizationProfile,
-  uploadOrganizationCertificate,
 } from "../services/api";
 
 const LANGUAGE_OPTIONS = [
@@ -36,7 +35,6 @@ function OrganizationProfile({ onOrganizationUpdated }) {
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -111,41 +109,6 @@ function OrganizationProfile({ onOrganizationUpdated }) {
       setError(saveError.message);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleCertificateUpload = async (event) => {
-    event.preventDefault();
-    const formEl = event.currentTarget;
-    const file = formEl.elements.certificate.files[0];
-    if (!file) {
-      setError("Choose a PDF, PNG, or JPEG certificate to upload.");
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setError("Certificate files must be 10 MB or smaller.");
-      return;
-    }
-
-    setError("");
-    setNotice("");
-    setUploading(true);
-    try {
-      const result = await uploadOrganizationCertificate(file);
-      const updated = {
-        ...profile,
-        is_verified: result.is_verified,
-        verification_status: result.verification_status,
-        certificates: [result.certificate, ...(profile?.certificates || [])],
-      };
-      setProfile(updated);
-      if (onOrganizationUpdated) onOrganizationUpdated(updated);
-      formEl.reset();
-      setNotice(result.message);
-    } catch (uploadError) {
-      setError(uploadError.message);
-    } finally {
-      setUploading(false);
     }
   };
 
@@ -320,40 +283,13 @@ function OrganizationProfile({ onOrganizationUpdated }) {
       </section>
 
       <section className="profile-card">
-        <h3>Verification certificates</h3>
+        <h3>Verification review</h3>
         <p className="profile-card-subtitle">
-          Documents are stored outside the public web directory and are only
-          downloadable by authenticated administrators.
+          Platform administrators review your organization details, contact
+          information, address, and map coordinates manually before enabling
+          participation in coordination workflows. Certificate file uploads are
+          not supported in this release.
         </p>
-        <form className="profile-upload-form" onSubmit={handleCertificateUpload}>
-          <input
-            type="file"
-            name="certificate"
-            accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-            aria-label="Choose a certificate file"
-          />
-          <button type="submit" className="primary-btn" disabled={uploading}>
-            {uploading ? "Uploading..." : "Upload certificate"}
-          </button>
-        </form>
-        <small className="profile-help">
-          Accepted: PDF, PNG, or JPEG. Maximum file size: 10 MB.
-        </small>
-        {profile?.certificates?.length ? (
-          <ul className="profile-certificate-list">
-            {profile.certificates.map((certificate) => (
-              <li key={certificate.id}>
-                <span>{certificate.filename}</span>
-                <small>
-                  {(certificate.size_bytes / 1024).toFixed(0)} KB ·{" "}
-                  {new Date(certificate.uploaded_at).toLocaleDateString()}
-                </small>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="profile-empty">No certificates uploaded yet.</p>
-        )}
       </section>
     </div>
   );

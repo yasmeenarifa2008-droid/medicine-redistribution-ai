@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
@@ -82,7 +83,6 @@ from app.routes.messages import router as messages_router  # noqa: E402
 from app.routes.ngo import router as ngo_router  # noqa: E402
 from app.routes.notifications import router as notifications_router  # noqa: E402
 from app.routes.organization_profile import (  # noqa: E402
-    admin_documents_router,
     router as organization_profile_router,
 )
 from app.routes.organizations import router as organizations_router  # noqa: E402
@@ -111,11 +111,23 @@ if IS_SQLITE:
     Base.metadata.create_all(bind=engine)
 elif os.getenv("AUTO_CREATE_TABLES", "false").strip().lower() == "true":
     Base.metadata.create_all(bind=engine)
-bootstrap_admin_user()
 
 
 def _is_production() -> bool:
     return os.getenv("ENV", "development").strip().lower() == "production"
+
+
+def _enable_api_docs() -> bool:
+    raw = os.getenv("ENABLE_API_DOCS")
+    if raw is not None:
+        return raw.strip().lower() == "true"
+    return not _is_production()
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    bootstrap_admin_user()
+    yield
 
 
 def _parse_cors_origins() -> list[str]:
@@ -130,12 +142,17 @@ def _parse_cors_origins() -> list[str]:
     return origins or ([] if _is_production() else ["http://localhost:5173", "http://127.0.0.1:5173"])
 
 
+_docs_enabled = _enable_api_docs()
 app = FastAPI(
     title="MedConnect",
     description=(
         "Multi-organization healthcare resource coordination platform"
     ),
     version="1.1.0",
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
+    lifespan=_lifespan,
 )
 
 app.add_middleware(
@@ -181,7 +198,6 @@ app.include_router(organizations_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(organization_profile_router)
-app.include_router(admin_documents_router)
 app.include_router(audit_router)
 app.include_router(admin_audit_router)
 app.include_router(forecast_router)
